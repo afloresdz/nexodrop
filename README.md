@@ -4,8 +4,11 @@ Archivos, portapapeles y cascos compartidos entre Mac, Windows y, más adelante,
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/oscuro.webp">
-  <img src="docs/img/claro.webp" alt="Ventana de Nexo: portátil, ordenador, cascos y dos móviles en fila, con un envío en marcha en la pantalla del ordenador y, debajo, tarjetas con lo copiado y lo recibido">
+  <img src="docs/img/claro.webp" alt="Ventana de Nexo: portátil, torre con monitor, cascos y dos móviles en fila, con un envío en marcha en la pantalla de la torre y, debajo, tarjetas con lo copiado y lo recibido">
 </picture>
+
+Cada aparato se dibuja según su modelo. En su panel, «Cambiar aspecto» deja elegir entre 83 dibujos propios, inspirados en
+los equipos más conocidos.
 
 - [Qué se puede hacer en cada sistema](docs/ANALISIS.md)
 - [Arquitectura y seguridad](docs/ARQUITECTURA.md)
