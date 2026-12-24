@@ -63,7 +63,7 @@ Qué dibujo toca lo decide `crates/nexo-core/src/catalog.rs` con lo que dice el 
 - La persona puede elegir otro aspecto. El de su equipo lo ven los demás; el que elige para otro equipo o para unos
   cascos se queda en el suyo.
 
-Para añadir un modelo: su descripción en `art/laptops.py`, `desktops.py`, `phones.py` o `headphones.py`, una regla en
+Para añadir un modelo: su descripción en `art/laptops.py`, `desktops.py`, `towers.py`, `phones.py`, `headphones.py` o `buds.py`, una regla en
 `catalog.rs` y su nombre en `apps/desktop/src/lib/art.ts`. Hacen falta Python 3.13, `bpy==5.3.0`, `numpy` y `pillow`.
 Sin nombres detrás, `render.py` los hace todos y tarda; `RES=.5` y 12 muestras bastan para un borrador.
 

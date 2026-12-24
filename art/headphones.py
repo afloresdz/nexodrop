@@ -1,8 +1,8 @@
-"""Cascos de diadema y auriculares con su estuche."""
+"""Cascos de diadema y auriculares con su estuche. Cada modelo tiene su propia construcción."""
 from studio import *
 
 
-def turn(made, yaw, z=.12):
+def turn(made, yaw, z=.05):
     """Gira de golpe todo lo creado desde `made`."""
     root = empty((0, 0, 0), (0, 0, math.radians(yaw)))
     for o in set(bpy.data.objects) - made - {root}:
@@ -12,259 +12,336 @@ def turn(made, yaw, z=.12):
     return root
 
 
-def tube(points, r, m, flat=1., res=12, taper=(), parent=None):
-    import studio
-    o = studio.tube(points, r, m, flat, res, taper)
-    o.parent = parent
-    return o
+# ——— Diadema ———
+
+class Cup:
+    """Una copa. En su sistema, -Y sale hacia fuera, Z sube y X·`f` va hacia la cara de quien los lleva."""
+    def __init__(self, s, x, z, tilt, toe=0.):
+        self.s, self.f = s, -s
+        self.o = empty((s*x, 0, z), (0, math.radians(s*tilt), math.radians(s*toe)))
+        self.e = empty((0, 0, 0), (0, 0, s*math.pi/2)); self.e.parent = self.o
+        bpy.context.view_layer.update()
+
+    def at(self, x, out, z):
+        """De la copa al mundo."""
+        return self.e.matrix_world @ Vector((x, -out, z))
 
 
-def arch(rx, rz, cz, a0=0, a1=180, step=12):
-    return [(math.cos(math.radians(a)) * rx, 0, cz + math.sin(math.radians(a)) * rz) for a in range(a0, a1 + 1, step)]
+def pad(c, w, h, r, m, y=1.35, thick=2., depth=2.3, cloth="#0c0c0d"):
+    """Almohadilla con su hueco y la tela del altavoz al fondo."""
+    cushion(w, h, r, y, thick, depth, m, c.e)
+    slab(w - thick*1.5, h - thick*1.5, .1, max(r - thick*.75, .3), 0, mesh_fabric(cloth, 9), (0, y + depth*.08, 0), parent=c.e)
 
 
-def cup(s, x, cz, tilt=5):
-    """Copa: en su plano, X es el fondo del casco y -Y·s mira hacia fuera."""
-    return empty((s * x, 0, cz), (0, math.radians(s * tilt), math.pi/2))
+def band_path(z, half, top, ends):
+    """Arco en U: sale de cada copa, se abre un poco y cierra arriba. `ends` son los dos arranques."""
+    a, b = ends
+    zc = z + (top - z) * .22
+    side = [(half * math.cos(math.radians(t)), zc + (top - zc) * math.sin(math.radians(t))) for t in (4, 26, 48, 69)]
+    left = [(-x, 0, y) for x, y in side] + [(0, 0, top)]
+    right = [(x, 0, y) for x, y in side[::-1]]
+    return [tuple(a), *left, *right, tuple(b)]
 
 
-def finish(name, made, w=17.6, h=20.2, yaw=-33, below=.1):
+def part(path, a, b, n=80):
+    """Tramo de un camino ya suavizado, de `a` a `b` (0–1)."""
+    p = smooth_path(path, n)
+    return p[int(a*n):int(b*n) + 1:4] + [p[int(b*n)]]
+
+
+def shift(points, d):
+    """Desplaza el arco hacia dentro."""
+    c = Vector((0, 0, min(p[2] for p in points)))
+    return [Vector(p) - (Vector(p) - c).normalized() * d for p in points]
+
+
+def hump(t, low, high, k=1.):
+    """De `low` en los extremos a `high` arriba."""
+    u = min(1., (1 - abs(2*t - 1)) * k)
+    u = u*u*(3 - 2*u)
+    return low + (high - low)*u
+
+
+def fork(c, w, h, m, size=(.95, .42), y=-1., top=1.5, spread=.42):
+    """Horquilla que abraza la copa y la sujeta por los lados."""
+    x = w/2 + spread
+    pts = [(-x, y, -.3), (-x, y, h*.16), (-x*.82, y, h*.42), (-x*.42, y, h/2 + top*.62), (0, y, h/2 + top*.8), (x*.42, y, h/2 + top*.62), (x*.82, y, h*.42), (x, y, h*.16), (x, y, -.3)]
+    sweep(pts, size, m, k=3., parent=c.e)
+    for s in (-1, 1):
+        cyl(size[0]*.62, .5, m, (s*(x - .12), y, -.3), (0, math.pi/2, 0), c.e, .1)
+
+
+def finish(name, made, w=18.4, h=20.4, yaw=-34, x=0.):
     turn(made, yaw)
     studio(20, h * .94)
-    return shoot(name, w, h, 8, .16, 760, below=below, scale=8.8)
+    return shoot(name, w, h, 8, .14, 800, below=.1, scale=8.8, x=x)
 
 
-def airpods_max(name, color="#d6d8db", cloth="#33353c"):
+def airpods_max(name, color="#d9dbde", cloth="#d3d4d6", frame="#e9e9ea"):
+    """Copas de aluminio, dos varillas de acero y una malla tensada entre ellas."""
+    if name == "airpods-max": expose(-.3)
     made = set(bpy.data.objects)
-    shell, knit, steel = alu(color, .28), mesh_fabric(cloth), alu("#d5d7da", .2)
-    cz = 4.45
+    shell, knit, steel, soft = alu(color, .3), mesh_fabric(cloth, 11), alu("#dcdee1", .12), matte(frame, .5)
+    cz, ends = 4.75, []
     for s in (-1, 1):
-        c = cup(s, 7.35, cz)
-        slab(7.0, 8.7, 2.5, 3.3, 1.05, shell, (0, -s * .95, 0), parent=c, seg=14)
-        slab(7.1, 8.8, 2.2, 3.4, 1.0, knit, (0, s * 1.35, 0), parent=c, seg=14)
-        slab(3.9, 5.4, .5, 1.9, .2, matte("#0c0c0e"), (0, s * 2.3, 0), parent=c, seg=4)
-        slab(6.55, 8.25, .12, 3.1, .05, alu("#6d7076"), (0, s * .27, 0), parent=c)
-        tube([(s*7.75, 0, cz + 3.6), (s*7.85, 0, cz + 5.4), (s*7.75, 0, cz + 7.2), (s*7.45, 0, cz + 8.6)], .3, steel)
-        tube([(s*7.77, 0, cz + 3.9), (s*7.82, 0, cz + 4.6)], .52, alu("#6d7076"))
-    # La corona, en el borde de la copa derecha.
-    cyl(.42, .5, shell, (7.9, -1.6, cz + 4.25), (0, 0, 0), bevel=.06)
-    tube(arch(7.5, 6.9, cz + 7.6), .5, steel, 2.5, taper=(.42, .8, .98))
-    tube(arch(6.95, 6.35, cz + 7.5, 8, 172), .52, knit, 3.4, taper=(.3, .72, .95))
+        c = Cup(s, 6.0, cz, 17)
+        pillow(6.9, 8.7, 3.1, -2.75, .15, shell, (1.35, 1.7), (.3, .3), c.e, 12)
+        slab(6.5, 8.3, .3, 2.9, .05, matte("#1a1a1c"), (0, .2, 0), parent=c.e)
+        pad(c, 6.9, 8.7, 3.1, knit, 1.45, 2.0, 2.3, "#2a2a2c")
+        # Corona y botón, en el canto de arriba.
+        if s > 0:
+            cyl(.44, .62, alu(color, .2), (c.f*1.9, -1.35, 4.05), (0, 0, 0), c.e, .07)
+            for i in range(24):
+                a = math.tau*i/24
+                slab(.035, .4, .03, .01, 0, matte("#77797e"), (c.f*1.9 + math.cos(a)*.445, -1.35 + math.sin(a)*.445, 4.16), (0, 0, a + math.pi/2), c.e)
+        slab(1.5, .5, .12, .24, .04, alu(color, .2), (-c.f*1.5, -1.35, 4.32), (-math.pi/2, 0, 0), c.e)
+        cyl(.5, .3, alu("#c9cbcf", .2), (0, -1.2, 4.35), (0, 0, 0), c.e, .08)
+        cyl(.27, 2.4, steel, (0, -1.2, 5.4), (0, 0, 0), c.e)
+        ends.append(c.at(0, 1.2, 6.2))
+    path = band_path(cz + 6.2, 8.15, 19.3, ends)
+    for k in (-1, 1):
+        rail = [(p[0], k * hump(i / 60, .1, 1.75, 5.), p[2]) for i, p in enumerate(smooth_path(path, 60))][::3]
+        sweep(rail, (.56, .56), soft, k=2, seg=18, n=90)
+    for s in (0, 1):
+        p = part(path, .0 if s == 0 else .94, .06 if s == 0 else 1.)
+        sweep(p, (.78, .78), soft, k=2, seg=20, n=20)
+    # La malla nace en las varillas y cuelga un poco entre ellas.
+    under = [Vector(p) - Vector((0, 0, .75*math.sin(math.pi*i/19)**.8)) for i, p in enumerate(smooth_path(part(path, .1, .9), 19))]
+    sweep(under, lambda t: (3.42, .14), mesh_fabric(cloth, 11), k=6)
     return finish(name, made)
 
 
-def over_ear(name, shell="#26272b", pad="#16171a", band="#26272b", inner="#141518", w=6.9, h=8.5, r=3.3, deep=2.6, accent=None, arm=None, arm_style="stem",
-             ring=None, ring_glow=False, plate=None, plate_r=.6, band_r=.62, band_flat=2.6, cloth=False, metal=False, cushion=1.0, boom=False, square=False, stripe=None, dome=1.0, inner_pad=None):
+def sony(name, shell, pads, inner, accent="#c08457"):
+    """Copas ovaladas y lisas, brazo fino que entra en la diadema y ni un tornillo a la vista."""
     made = set(bpy.data.objects)
-    skin = alu(shell, .32) if metal else matte(shell, .46)
-    arm_m = alu(arm, .25) if arm else skin
-    cz = h/2 + .1
+    skin, soft = matte(shell, .5), matte(pads, .55)
+    cz, ends = 4.7, []
     for s in (-1, 1):
-        c = cup(s, 7.3, cz)
-        slab(w, h, deep, r, min(dome, deep*.42), skin, (0, -s * (.15 + deep/2), 0), parent=c, seg=14)
-        slab(w + .1, h + .1, 2.1*cushion, r, .92*cushion, matte(pad, .7), (0, s * .95, 0), parent=c, seg=14)
-        slab(w*.56, h*.62, .4, r*.55, .15, matte(inner_pad or "#0a0a0b", .8), (0, s * (.95 + cushion), 0), parent=c, seg=4)
-        slab(w - .5, h - .5, .3, r - .2, .06, matte("#0a0a0b"), (0, -s * .12, 0), parent=c)
-        out = -s * (.15 + deep)
-        if plate:
-            slab(w * plate_r, h * plate_r, .16, r * plate_r, .06, plate if not isinstance(plate, str) else alu(plate, .3), (0, out, 0), parent=c, seg=5)
-        if ring:
-            pts = [(x, out - s*.02, z) for x, z in outline(w*.74, h*.74, r*.74, 16)]
-            tube(pts + pts[:1], .13, glow(ring, 5) if ring_glow else alu(ring, .2), parent=c)
-        if accent:
-            # Micrófono con aro de color, en el borde delantero.
-            for k in (-1, 1):
-                slab(.3, .95, .5, .14, .05, alu(accent, .2), (k * (w/2 - .16), -s * (.15 + deep*.5), h*.2), parent=c, seg=3)
-        if arm_style == "stem":
-            tube([(s*7.5, 0, cz + h*.42), (s*7.75, 0, cz + h*.42 + 1.4), (s*7.75, 0, cz + 7.4), (s*7.45, 0, cz + 8.9)], .34, arm_m, 1.4)
-        elif arm_style == "wire":
-            for k in (-1, 1):
-                tube([(s*8.3, k*w*.36, cz - .2), (s*8.6, k*w*.34, cz + h*.4), (s*8.2, k*.5, cz + h*.72), (s*7.7, k*.25, cz + 8.6)], .17, arm_m)
-            for z in (cz + h*.9,):
-                slab(1.2, 1.5, .9, .2, .1, arm_m, (s*7.95, 0, z), (0, 0, math.pi/2), seg=3)
-        else:
-            # Banda ancha que baja hasta la copa sin cortes.
-            tube([(s*7.85, 0, cz + h*.4), (s*8.0, 0, cz + h*.56), (s*7.95, 0, cz + 6.6), (s*7.5, 0, cz + 9)], .5, arm_m, 2.3)
-    outer = mesh_fabric(band) if cloth else (alu(band, .3) if metal else matte(band, .5))
-    tube(arch(7.5, 6.7, cz + 7.7), band_r, outer, band_flat, taper=(.6, .85, .98))
-    tube(arch(7.02, 6.25, cz + 7.55, 14, 166), band_r*.9, matte(inner, .8) if not cloth else mesh_fabric(inner), band_flat*1.02, taper=(.35, .75, .95))
-    if stripe:
-        tube(arch(7.78 + band_r*.2, 7. + band_r*.2, cz + 7.7, 24, 156), .16, alu(stripe, .2), 2.)
-    if boom:
-        m = matte("#141518", .5)
-        tube([(-8.1, -2.2, cz - 1.4), (-8.3, -5., cz - 3.4), (-7.2, -7.6, cz - 4.), (-5.2, -8.9, cz - 3.9)], .2, m)
-        o = slab(1.9, .85, .8, .4, .2, m, (-4.5, -9.2, cz - 3.85), (0, 0, math.radians(28)), seg=5)
-    return finish(name, made, w=19.4 if boom else 18., h=20.4)
-
-
-def see_through(name):
-    """Cuadrados y transparentes, con la mecánica a la vista."""
-    made = set(bpy.data.objects)
-    m = matte("#e9eaec", .4); cz = 4.6
-    for s in (-1, 1):
-        c = cup(s, 7.3, cz)
-        slab(7.4, 8.8, 1.3, 1.5, .4, m, (0, -s*.75, 0), parent=c, seg=8)
-        slab(7.2, 8.6, 2., 1.7, .85, matte("#d9dadd", .8), (0, s*.95, 0), parent=c, seg=12)
-        slab(4.4, 5.6, .4, 1.4, .1, matte("#17181a"), (0, s*2., 0), parent=c)
-        slab(6.9, 8.3, .1, 1.4, .02, matte("#aeb1b7", .4), (0, -s*1.42, 0), parent=c)
-        slab(5.0, 6.8, .8, 2.3, .25, matte("#dfe1e4", .35), (0, -s*1.9, 0), parent=c, seg=8)
-        slab(3.7, 5.5, .12, 1.7, .03, alu("#c3c6cc", .3), (0, -s*2.33, 0), parent=c)
-        for z in (-3.5, 3.5):
-            cyl(.3, .2, alu("#8b8e95"), (2.7, -s*1.5, z), parent=c)
-        cyl(.24, .3, matte("#e5202b"), (-2.7, -s*1.5, 3.5), parent=c)
-        slab(7.4, 8.8, 1.7, 1.5, .4, clear("#dfe3e8", .3), (0, -s*2.2, 0), parent=c, seg=8)
-        tube([(s*7.75, 0, cz + 4.2), (s*7.9, 0, cz + 5.6), (s*7.75, 0, cz + 7.2), (s*7.45, 0, cz + 8.6)], .36, alu("#c9ccd1", .2))
-    tube(arch(7.5, 6.8, cz + 7.6), .6, m, 2.8, taper=(.5, .85, .98))
-    tube(arch(7., 6.3, cz + 7.5, 12, 168), .55, matte("#d3d5d9", .8), 2.9, taper=(.35, .75, .95))
+        c = Cup(s, 6.1, cz, 13, 4)
+        pillow(6.7, 8.3, 3.3, -2.45, .1, skin, (2.3, 1.15), (.35, .35), c.e, 12)
+        slab(6.45, 8.05, .22, 3.2, .04, matte("#0b0b0c"), (0, .12, 0), parent=c.e)
+        pad(c, 6.9, 8.5, 3.4, soft, 1.35, 2.15, 2.2)
+        # Micrófonos con su aro de cobre y el botón, en el canto.
+        slab(.9, .26, .1, .13, .03, alu(accent, .25), (c.f*3.32, -1.15, .8), (0, math.pi/2, math.pi/2), c.e)
+        neck = [(0, -1.05, 3.7), (0, -1.05, 4.5), (0, -1., 5.4), (0, -.9, 6.4)]
+        sweep(neck, lambda t: (1.75 - 1.0*min(1, t*1.5), 1.35 - .62*min(1, t*1.5)), skin, k=2.2, parent=c.e, seg=28)
+        ends.append(c.at(0, .9, 6.2))
+    path = band_path(cz + 6.2, 8.0, 19.1, ends)
+    sweep(path, (.78, .74), skin, k=2, seg=20)
+    sweep(part(path, .13, .87), lambda t: (hump(t, 1.5, 2.9, 3.4), hump(t, .85, 1.15, 4)), skin, k=2.6)
+    sweep(shift(part(path, .17, .83), .42), lambda t: (hump(t, 1.4, 2.75, 3.4), hump(t, .7, 1.15, 4)), matte(inner, .75), k=2.4)
     return finish(name, made)
 
 
-# ——— Auriculares ———
-
-def ball(at, size, m, parent=None, rot=(0, 0, 0)):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=32, radius=1, location=at, rotation=rot)
-    o = bpy.context.object
-    o.scale, o.parent = size, parent
-    o.data.materials.append(m)
-    for p in o.data.polygons: p.use_smooth = True
-    return o
-
-
-def cut(o, z, keep_top, inside):
-    """Corta el sólido por la altura `z` y tapa el corte con `inside`."""
-    bpy.context.view_layer.update()
-    me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-    o.modifiers.clear()
-    bm = bmesh.new(); bm.from_mesh(me)
-    geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
-    bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(0, 0, z), plane_no=(0, 0, 1), clear_inner=keep_top, clear_outer=not keep_top)
-    rim = [e for e in bm.edges if e.is_boundary]
-    for f in bmesh.ops.holes_fill(bm, edges=rim, sides=0)["faces"]:
-        f.material_index, f.smooth = 1, False
-    for e in rim:
-        e.smooth = False
-    me.materials.append(inside)
-    bm.to_mesh(me); bm.free()
-    o.data = me
-    return o
-
-
-def case(w, h, d, r, m, lid=.36, open_by=72, inside="#f2f2f3", y=0., see=None, bevel=.5, light="#6dff8a"):
-    """Estuche cortado en dos, con la tapa abierta hacia atrás."""
-    low, lining = h * (1 - lid), matte(inside, .4)
-    root = empty((0, y, 0))
-    well = matte("#c4c6cb" if inside.startswith("#e") or inside.startswith("#f") else "#050506", .5)
-    r, bevel = min(r, h*.48), min(bevel, d*.42)
-    cut(slab(w, h, d, r, bevel, m, (0, 0, h/2 + .02), parent=root, seg=14), low - h/2, False, lining)
-    for s in (-1, 1):
-        cyl(min(.72, d*.3), .03, well, (s*w*.22, 0, low + .02), (0, 0, 0), root)
-    hinge = empty((0, d/2 - .12, low + .06), (math.radians(-open_by), 0, 0)); hinge.parent = root
-    cut(slab(w, h, d, r, bevel, see or m, (0, -d/2 + .12, h/2 - low), parent=hinge, seg=14), low - h/2, True, lining)
-    slab(w*.8, d*.62, .03, d*.3, 0, well, (0, -d/2 + .12, -.01), (-math.pi/2, 0, 0), hinge)
-    if light:
-        cyl(.07, .03, glow(light, 4), (0, -d/2 - .01, low*.55), parent=root)
-    return root, low
-
-
-def stem_bud(s, at, m, l=2.6, tip=None, metal="#d5d7da", blade=False, thick=.31, grille="#0c0c0e", yaw=0, clear_stem=None):
-    """Auricular con palo, de pie. `s` es el lado."""
-    o = empty(at, (0, math.radians(s*5), math.radians(yaw)))
-    ball((0, 0, l + .55), (.72, .78, .74), m, o)
-    ball((s*-.42, -.12, l + .62), (.5, .56, .52), m, o)
-    if tip:
-        ball((s*-.88, -.22, l + .62), (.42, .56, .56), matte(tip, .5), o)
-        cyl(.24, .05, matte("#1a1b1d"), (s*-1.24, -.3, l + .62), (0, math.pi/2, math.radians(s*14)), o)
-    else:
-        ball((s*-.66, -.5, l + .66), (.2, .24, .25), matte(grille), o)
-    if blade:
-        slab(.62, l + .5, .34, .12, .06, alu(blade, .22) if isinstance(blade, str) else m, (s*.22, -.1, l/2 + .3), parent=o, seg=4)
-        slab(.1, l - .4, .02, .04, 0, glow("#dff1ff", 1.6), (s*.22, -.28, l/2 + .1), parent=o)
-    elif clear_stem:
-        slab(.72, l + .2, .62, .3, .1, clear("#dfe3e8", .42), (s*.2, 0, l/2 + .1), parent=o, seg=6)
-        slab(.36, l - .3, .3, .1, .03, matte("#2a2b2e"), (s*.2, 0, l/2 + .1), parent=o)
-        cyl(.12, .05, matte("#e5202b" if s > 0 else "#ffffff"), (s*.2, -.33, l*.72), parent=o)
-    else:
-        cyl(thick, l, m, (s*.2, 0, l/2 + .1), (0, 0, 0), o, .08)
-        cyl(thick + .005, .16, alu(metal, .15), (s*.2, 0, .2), (0, 0, 0), o)
-        slab(.1, .42, .04, .05, 0, matte(grille), (s*.2, -thick + .0, l - .1), parent=o)
-    return o
-
-
-def round_bud(s, at, m, tip="#1a1b1e", size=(1.0, .8, 1.05), face=None, ring=None, wing=None):
-    """Auricular sin palo, apoyado con la cara exterior al frente."""
-    o = empty(at, (math.radians(-12), 0, math.radians(s*24)))
-    z = size[2]
-    ball((0, 0, z), size, m, o)
-    ball((s*-.35, .55, z + .1), (.55, .55, .5), matte(tip, .6), o)
-    if face:
-        cyl(size[0]*.62, .1, face, (0, -size[1] + .05, z), parent=o, bevel=.03)
-    if ring:
-        bpy.ops.mesh.primitive_torus_add(major_radius=size[0]*.3, minor_radius=.06, location=(s*size[0]*.42, -size[1]*.86, z + size[2]*.32), rotation=(math.pi/2 - .3, 0, math.radians(s*22)))
-        t = bpy.context.object; t.data.materials.append(alu(ring, .2)); t.parent = o
-        cyl(size[0]*.27, .04, matte("#0a0a0b"), (s*size[0]*.42, -size[1]*.86, z + size[2]*.32), (math.pi/2 - .3, 0, math.radians(s*22)), o)
-    if wing:
-        tube([(s*.6, .1, z + .7), (s*.95, .1, z + 1.35), (s*.35, .1, z + 1.75)], .17, matte(wing, .6), parent=o)
-    return o
-
-
-def buds(name, spec):
+def bose(name):
+    """Brazo metálico que baja por fuera hasta el centro de la copa."""
     made = set(bpy.data.objects)
-    d = dict(spec)
-    kind = d.pop("kind"); color = d.pop("color"); cs = d.pop("case"); bud = d.pop("bud", {})
-    paint = {"gloss": lambda c: gloss(c, .12), "matte": lambda c: matte(c, .45), "metal": lambda c: alu(c, .3)}[d.pop("skin", "gloss")]
-    m = paint(color)
-    cs = dict(cs)
-    shell = cs.pop("color", None)
-    if cs.get("see"):
-        cs["see"] = clear("#dfe3e8", .32)
-    case(m=(paint(shell) if shell else m), y=2.2, **cs)
-    bud = dict(bud)
-    if bud.get("face"):
-        bud["face"] = alu(bud["face"], .25)
-    gap = d.pop("gap", 1.35)
+    skin, metal = matte("#1f1f21", .46), alu("#8f9298", .3)
+    cz, ends = 4.6, []
     for s in (-1, 1):
-        if kind == "stem":
-            stem_bud(s, (s*gap, -1.9, 0), m, **bud)
-        else:
-            round_bud(s, (s*gap, -1.9, 0), m, **bud)
-    turn(made, -14, 0)
-    studio(9, 6)
-    return shoot(name, 7.2, 7.2, 12, .22, 620, below=.17, scale=16.5)
+        c = Cup(s, 6.0, cz, 12, 3)
+        pillow(6.4, 8.0, 3.1, -1.9, .1, skin, (.9, .9), (.3, .3), c.e, 10)
+        slab(5.6, 7.2, .1, 2.75, .04, gloss("#2a2b2e", .2), (0, -1.92, 0), parent=c.e, seg=4)
+        slab(6.3, 7.9, .2, 3.1, .04, matte("#0a0a0b"), (0, .15, 0), parent=c.e)
+        pad(c, 6.7, 8.3, 3.25, matte("#161617", .6), 1.3, 2.2, 2.2)
+        arm = [(0, -2.12, -.9), (0, -2.35, .8), (0, -2.35, 2.9), (0, -1.9, 4.6), (0, -1.4, 6.2)]
+        sweep(arm, lambda t: (2.15 - .5*t, .46), metal, side=(1, 0, 0), k=4, parent=c.e)
+        cyl(.55, .4, alu("#c3c6cb", .2), (0, -2.42, .1), parent=c.e, bevel=.04)
+        ends.append(c.at(0, 1.4, 6.1))
+    path = band_path(cz + 6.1, 8.05, 19.2, ends)
+    sweep(part(path, 0, .14), (1.7, .46), metal, k=4, n=20); sweep(part(path, .86, 1), (1.7, .46), metal, k=4, n=20)
+    sweep(part(path, .1, .9), lambda t: (hump(t, 2.3, 3.3, 4), hump(t, .8, .95, 4)), skin, k=3)
+    sweep(shift(part(path, .15, .85), .55), lambda t: (hump(t, 1.9, 3.2, 3.4), hump(t, .8, 1.5, 3.5)), matte("#141415", .8), k=2.3)
+    return finish(name, made)
 
 
-WHITE = "#f4f4f5"
+def beats(name):
+    """La diadema sigue de una pieza por encima de la copa, sin bisagras a la vista."""
+    made = set(bpy.data.objects)
+    red, soft = matte("#b20f1c", .42), matte("#19191a", .6)
+    cz, ends = 4.6, []
+    for s in (-1, 1):
+        c = Cup(s, 6.0, cz, 15, 2)
+        pillow(6.1, 7.9, 3., -2.05, .1, red, (1.5, 1.1), (.3, .3), c.e, 12)
+        slab(6., 7.8, .24, 2.95, .04, matte("#0a0a0b"), (0, .15, 0), parent=c.e)
+        pad(c, 6.5, 8.2, 3.2, soft, 1.3, 2.2, 2.2)
+        # La carcasa que baja desde la diadema y se ensancha sobre la copa.
+        arm = [(0, -2.0, -2.6), (0, -2.3, -1.1), (0, -2.38, 1.), (0, -2.05, 3.2), (0, -1.55, 4.9), (0, -1.25, 6.3)]
+        sweep(arm, lambda t: (4.3*(1 - t)**.7*.62 + 2.3, .62), red, side=(1, 0, 0), k=2.6, parent=c.e, seg=44)
+        cyl(1.02, .5, alu("#e4e5e7", .2), (0, -2.54, .5), parent=c.e, bevel=.04)
+        cyl(.92, .5, gloss("#c21524", .2), (0, -2.56, .5), parent=c.e, bevel=.03)
+        ends.append(c.at(0, 1.25, 6.2))
+    path = band_path(cz + 6.2, 8.1, 19.2, ends)
+    sweep(path, lambda t: (hump(t, 2.3, 2.75, 3), .72), red, k=3.2, n=90)
+    sweep(shift(part(path, .2, .8), .5), lambda t: (hump(t, 1.8, 2.7, 3.4), hump(t, .5, .95, 4)), soft, k=2.6)
+    return finish(name, made)
+
+
+def sennheiser(name):
+    """Diadema de tela, brazo corto y copas planas de borde marcado."""
+    made = set(bpy.data.objects)
+    skin, dark = matte("#232324", .5), alu("#3a3b3e", .35)
+    cz, ends = 4.6, []
+    for s in (-1, 1):
+        c = Cup(s, 6.05, cz, 11, 3)
+        pillow(6.7, 8.1, 3.2, -2.3, .1, skin, (.45, .45), (.3, .3), c.e, 8)
+        plate(outline(6.05, 7.45, 2.95, 16, 2.1), .1, alu("#a97f5b", .25), (0, -2.31, 0), parent=c.e, holes=[outline(5.93, 7.33, 2.9, 16, 2.1)], bevel=.02)
+        slab(6.5, 7.9, .24, 3.1, .04, matte("#0a0a0b"), (0, .15, 0), parent=c.e)
+        pad(c, 6.8, 8.2, 3.3, matte("#1a1a1b", .55), 1.35, 2.1, 2.3)
+        sweep([(0, -1.2, 3.4), (0, -1.2, 4.6), (0, -1.1, 6.4)], (1.15, .62), dark, side=(1, 0, 0), k=3.4, parent=c.e)
+        ends.append(c.at(0, 1.1, 6.2))
+    path = band_path(cz + 6.2, 7.95, 19., ends)
+    sweep(part(path, 0, .16), (1.15, .62), dark, k=3.4, n=20); sweep(part(path, .84, 1), (1.15, .62), dark, k=3.4, n=20)
+    sweep(part(path, .1, .9), lambda t: (hump(t, 2.1, 3.3, 3.4), hump(t, .95, 1.15, 4)), mesh_fabric("#5b5c5f", 13), k=2.8)
+    sweep(shift(part(path, .16, .84), .5), lambda t: (hump(t, 1.8, 3.1, 3.4), hump(t, .8, 1.3, 4)), matte("#262627", .8), k=2.4)
+    return finish(name, made)
+
+
+def marshall(name):
+    """Pequeños, cuadrados, de vinilo con grano, con varillas y mando de latón."""
+    made = set(bpy.data.objects)
+    vinyl, brass, wire = leather("#1c1c1d"), alu("#c99c4e", .22), alu("#2b2b2d", .3)
+    cz, ends = 4.4, []
+    for s in (-1, 1):
+        c = Cup(s, 6.35, cz, 12, 3)
+        pillow(6.1, 6.3, 1.45, -1.55, .1, vinyl, (.4, .4), (.25, .25), c.e, 8, 10)
+        plate(outline(5.3, 5.5, 1.15, 10), .1, matte("#0d0d0e"), (0, -1.56, 0), parent=c.e, holes=[outline(5.16, 5.36, 1.1, 10)], bevel=.02)
+        pad(c, 6.3, 6.5, 1.9, matte("#1a1a1b", .5), 1.0, 2.3, 1.9)
+        if s > 0:
+            cyl(.62, .42, brass, (c.f*1.9, -1.72, -1.95), parent=c.e, bevel=.08)
+            cyl(.42, .1, alu("#e2bd78", .15), (c.f*1.9, -1.98, -1.95), parent=c.e, bevel=.03)
+        # Dos varillas que bajan del bloque de la diadema a los lados de la copa.
+        for k in (-1, 1):
+            sweep([(k*.42, -.75, 6.6), (k*.5, -.8, 5.2), (k*1.4, -.85, 4.1), (k*3.0, -.85, 3.0), (k*3.32, -.85, 1.6), (k*3.32, -.85, .1)], (.3, .3), wire, k=2, parent=c.e, seg=14)
+            cyl(.34, .5, brass, (k*3.24, -.85, 0), (0, math.pi/2, 0), c.e, .06)
+        slab(1.7, 1.15, .95, .2, .1, brass, (0, -.75, 6.1), parent=c.e, seg=4)
+        ends.append(c.at(0, .75, 6.6))
+    path = band_path(cz + 6.6, 8.0, 18.7, ends)
+    sweep(path, lambda t: (hump(t, 2.2, 3.1, 4), hump(t, .7, 1.05, 4)), leather("#1c1c1d"), k=3)
+    sweep(shift(part(path, .13, .87), .5), lambda t: (hump(t, 1.9, 2.9, 3.4), hump(t, .6, 1.2, 4)), matte("#151516", .8), k=2.4)
+    for k in (-1, 1):
+        sweep([(p[0], k*1.32, p[2]) for p in shift(part(path, .2, .8), -.47)], (.07, .07), alu("#c99c4e", .4), k=2, seg=8)
+    return finish(name, made, h=20.)
+
+
+def jbl(name):
+    """Plástico mate de color, copas redondeadas y horquilla por fuera."""
+    made = set(bpy.data.objects)
+    blue, deep = matte("#1d4bc4", .45), matte("#122f86", .6)
+    cz, ends = 4.5, []
+    for s in (-1, 1):
+        c = Cup(s, 6.1, cz, 12, 3)
+        pillow(6.2, 7.5, 3., -1.8, .1, blue, (1.1, .8), (.3, .3), c.e, 10)
+        slab(6.1, 7.4, .24, 2.95, .04, matte("#0b1c50"), (0, .15, 0), parent=c.e)
+        pad(c, 6.5, 7.8, 3.15, deep, 1.3, 2.1, 2.1)
+        arm = [(0, -1.75, -1.7), (0, -2.02, -.4), (0, -2.05, 1.4), (0, -1.8, 3.4), (0, -1.4, 4.9), (0, -1.2, 6.3)]
+        sweep(arm, lambda t: (2.7 - .95*min(1, t*1.5), .5), matte("#2457d8", .4), side=(1, 0, 0), k=2.8, parent=c.e)
+        cyl(.2, .5, alu("#b9c0d0", .25), (0, -1.45, 4.95), (0, math.pi/2, 0), c.e)
+        ends.append(c.at(0, 1.2, 6.2))
+    path = band_path(cz + 6.2, 7.95, 18.9, ends)
+    sweep(path, lambda t: (hump(t, 1.75, 2.5, 4), hump(t, .5, .8, 4)), blue, k=3)
+    sweep(shift(part(path, .2, .8), .5), lambda t: (hump(t, 1.4, 2.3, 3.4), hump(t, .5, 1., 4)), deep, k=2.4)
+    return finish(name, made)
+
+
+def gaming(name):
+    """Arco de aluminio, cinta que se adapta a la cabeza, copas grandes con luz y micrófono."""
+    made = set(bpy.data.objects)
+    skin, metal = matte("#1b1b1c", .48), alu("#3b3c40", .32)
+    cz, ends = 5.0, []
+    for s in (-1, 1):
+        c = Cup(s, 6.5, cz, 9, 4)
+        w, h = 7.4, 9.2
+        pillow(w, h, 3.5, -2.2, .1, skin, (.8, .8), (.35, .35), c.e, 10)
+        plate(outline(5.5, 7.3, 2.7, 18, 2.1), .14, glow("#22e0ff", 5), (0, -2.27, 0), parent=c.e, holes=[outline(5.16, 6.96, 2.55, 18, 2.1)], bevel=.03)
+        slab(5.1, 6.9, .1, 2.5, .02, perforated("#26262a", .42, .26), (0, -2.23, 0), parent=c.e)
+        slab(7.2, 9., .26, 3.4, .04, matte("#0a0a0b"), (0, .15, 0), parent=c.e)
+        pad(c, 7.5, 9.3, 3.6, mesh_fabric("#1d1d1f", 8), 1.45, 2.3, 2.5)
+        fork(c, w, h, metal, (1., .5), -.95, 1.3)
+        ends.append(c.at(0, .95, h/2 + 1.1))
+        if s < 0:
+            m = matte("#121213", .5)
+            cyl(.75, .5, m, (c.f*2.4, -1.5, -2.4), parent=c.e, bevel=.1)
+            a = c.at(c.f*2.4, 1.6, -2.4)
+            sweep([a, a + Vector((.1, -2.4, -.7)), a + Vector((1.2, -5.0, -1.2)), a + Vector((3.2, -6.4, -1.2)), a + Vector((4.8, -6.9, -1.))], (.36, .36), m, k=2, seg=14, side=(0, 0, 1))
+            tip = empty(a + Vector((5.3, -7.0, -.95)), (0, 0, math.radians(-14)))
+            pillow(2.3, 1.15, .55, -.5, .5, mesh_fabric("#161617", 10), (.3, .3), (.3, .3), tip)
+    path = band_path(cz + 5.8, 8.9, 20.6, ends)
+    sweep(path, lambda t: (hump(t, 1.2, 2.1, 4), .42), metal, k=4)
+    inner = [Vector(p) - Vector((0, 0, .35 + 1.5*math.sin(math.pi*i/19))) for i, p in enumerate(smooth_path(part(path, .16, .84), 19))]
+    sweep(inner, lambda t: (hump(t, 1.4, 3.4, 3), .34), mesh_fabric("#232325", 9), k=4)
+    return finish(name, made, w=20.6, h=21.6)
+
+
+def nothing_over(name):
+    """Bloques transparentes de esquinas redondas con la mecánica a la vista."""
+    expose(-.4)
+    made = set(bpy.data.objects)
+    metal, white = alu("#c6c8cc", .3), matte("#e6e6e7", .45)
+    cz, ends = 4.7, []
+    for s in (-1, 1):
+        c = Cup(s, 6.2, cz, 10, 3)
+        pillow(7.1, 8.5, 1.7, -1.1, .1, metal, (.25, .25), (.25, .25), c.e, 8, 12)
+        slab(6.7, 8.1, .06, 1.6, .01, matte("#b8babf", .5), (0, -1.12, 0), parent=c.e)
+        # Cápsula central y piezas a los lados, bajo la tapa transparente.
+        pillow(4.5, 6.5, 2.2, -2.15, -1.1, alu("#dddfe2", .26), (.5, .5), (.05, .05), c.e, 10)
+        slab(3.2, 5.2, .06, 1.55, .02, matte("#c9cbd0", .4), (0, -2.17, 0), parent=c.e)
+        for x, z, w, h, t in ((-2.75, 2.9, .9, 1.5, "#4a4b4f"), (2.75, -2.9, .9, 1.5, "#4a4b4f"), (-2.7, -3.1, .8, .8, "#8b8d92"), (2.75, .2, .5, 2.2, "#73757a")):
+            slab(w, h, .3, .2, .06, matte(t, .45), (x, -1.25, z), parent=c.e)
+        cyl(.3, .3, matte("#e2202c", .4), (c.f*2.75, -1.3, 3.3), parent=c.e, bevel=.05)
+        for x in (-3., 3.):
+            for z in (-3.7, 3.7): cyl(.13, .2, alu("#7b7d82"), (x, -1.2, z), parent=c.e)
+        pillow(7.1, 8.5, 1.7, -2.55, -1.08, clear("#eef1f5", .16), (.35, .35), (.02, .02), c.e, 8, 12)
+        plate(outline(7.1, 8.5, 1.7, 14), .1, clear("#ffffff", .5), (0, -1.12, 0), parent=c.e, holes=[outline(6.86, 8.26, 1.6, 14)], bevel=.02)
+        pad(c, 7., 8.4, 2.1, white, 1.35, 2.2, 2.2, "#2a2a2c")
+        cyl(.34, 3., alu("#d3d5d9", .16), (0, -.7, 5.3), (0, 0, 0), c.e)
+        slab(1.5, .9, 1.1, .3, .12, white, (0, -.7, 4.45), parent=c.e)
+        ends.append(c.at(0, .7, 6.3))
+    path = band_path(cz + 6.3, 8.0, 19.3, ends)
+    sweep(path, lambda t: (hump(t, 1.2, 2.9, 4.4), hump(t, .8, 1.1, 5)), white, k=3)
+    sweep(shift(part(path, .16, .84), .5), lambda t: (hump(t, 1.6, 2.7, 3.4), hump(t, .6, 1.1, 4)), matte("#cfd0d2", .8), k=2.4)
+    return finish(name, made)
+
+
+def plain(name):
+    """Los de siempre: horquilla, copa ovalada y almohadilla negra."""
+    made = set(bpy.data.objects)
+    skin, dark, soft = matte("#626469", .45), alu("#8d9096", .32), matte("#1c1c1d", .6)
+    cz, ends = 4.7, []
+    for s in (-1, 1):
+        c = Cup(s, 6.1, cz, 11, 3)
+        pillow(6.3, 7.9, 3.05, -1.95, .1, skin, (1.1, .75), (.3, .3), c.e, 10)
+        plate(circle(1.5), .08, alu("#b9bcc1", .25), (0, -1.96, 0), parent=c.e, holes=[circle(1.42)], bevel=.02)
+        slab(6.1, 7.7, .24, 2.95, .04, matte("#0a0a0b"), (0, .15, 0), parent=c.e)
+        pad(c, 6.6, 8.2, 3.2, soft, 1.3, 2.1, 2.2)
+        fork(c, 6.3, 7.9, dark, (.85, .4), -.85, 1.2)
+        ends.append(c.at(0, .85, 5.05))
+    path = band_path(cz + 5.4, 8.0, 19., ends)
+    sweep(path, lambda t: (hump(t, 1.2, 2.7, 4), hump(t, .55, .85, 5)), skin, k=3)
+    sweep(shift(part(path, .17, .83), .5), lambda t: (hump(t, 1.5, 2.6, 3.4), hump(t, .6, 1.2, 4)), soft, k=2.4)
+    return finish(name, made)
+
+
 OVER = {
-    "sony-xm": dict(shell="#25262a", accent="#c98a5e", band_r=.55, w=6.9, h=8.4, deep=2.3, dome=.95),
-    "sony-xm-plata": dict(shell="#cfcbc4", pad="#bdb8b0", band="#cfcbc4", inner="#b5b0a8", accent="#c98a5e", band_r=.55, w=6.9, h=8.4, deep=2.3, dome=.95),
-    "bose-qc": dict(shell="#1c1d20", plate="#2f3136", plate_r=.72, arm="#a5a8ae", arm_style="band", band="#1c1d20", w=6.7, h=8.3, deep=2.1),
-    "beats": dict(shell="#b3101d", pad="#141416", band="#b3101d", inner="#141416", arm_style="band", ring="#e8e8ea", band_r=.6, band_flat=2.3, w=6.6, h=8.2, deep=2.2, r=3.05),
-    "sennheiser": dict(shell="#202125", band="#4b4e55", inner="#2c2e33", cloth=True, ring="#b98a63", w=6.8, h=8.2, deep=2.5, band_r=.66),
-    "marshall": dict(shell="#17171a", pad="#1b1b1e", arm="#c79a4b", arm_style="wire", w=6.6, h=6.9, r=1.35, deep=1.9, dome=.45, ring="#c79a4b", band_r=.72, band_flat=2.4),
-    "jbl": dict(shell="#1f4fd1", pad="#173b9c", band="#1f4fd1", inner="#173b9c", plate="#3768ec", plate_r=.62, arm_style="band", w=6.7, h=7.8, r=3.3, deep=2.4),
-    "headset-gaming": dict(shell="#17181b", band="#17181b", ring="#37e6ff", ring_glow=True, arm_style="band", arm="#2a2c31", boom=True, w=7.6, h=9.2, r=3.6, deep=2.5, band_r=.75, cushion=1.1),
-    "headphones": dict(shell="#5a5e66", pad="#2a2c31", band="#5a5e66", inner="#2a2c31", w=6.9, h=8.3, deep=2.4),
+    "airpods-max": airpods_max,
+    "airpods-max-noche": lambda n: airpods_max(n, "#454c59", "#20242d", "#22262f"),
+    "sony-xm": lambda n: sony(n, "#262628", "#1b1b1c", "#161617"),
+    "sony-xm-plata": lambda n: sony(n, "#d6d1c9", "#c6c0b7", "#bdb7ae"),
+    "bose-qc": bose,
+    "beats": beats,
+    "sennheiser": sennheiser,
+    "marshall": marshall,
+    "jbl": jbl,
+    "headset-gaming": gaming,
+    "headphones": plain,
+    "nothing-headphone": nothing_over,
 }
-BUDS = {
-    "airpods": dict(kind="stem", color=WHITE, case=dict(w=5.4, h=4.6, d=2.2, r=2.1, bevel=.85), bud=dict(l=2.3)),
-    "airpods-pro": dict(kind="stem", color=WHITE, case=dict(w=6.1, h=4.6, d=2.2, r=2.1, bevel=.85), bud=dict(l=1.75, tip="#f7f7f8", thick=.34), gap=1.5),
-    "galaxy-buds": dict(kind="stem", color="#c9ccd2", skin="metal", case=dict(w=5., h=4.9, d=2.5, r=1.35, bevel=.55, see=True, lid=.42, inside="#e2e4e8"), bud=dict(l=2.1, tip="#e8e9eb", blade="#b9bdc4")),
-    "pixel-buds": dict(kind="round", color="#7c8a7a", skin="matte", case=dict(color="#f0f0ec", w=6.3, h=5., d=2.5, r=2.4, bevel=1.), bud=dict(size=(1., .72, 1.), tip="#dfe3da", face="#93a08f")),
-    "sony-wf": dict(kind="round", color="#232428", skin="matte", case=dict(w=6.4, h=4.1, d=2.7, r=2., bevel=1., inside="#141518", light="#ff9a3c"), bud=dict(size=(1.05, .85, 1.05), ring="#c98a5e"), gap=1.45),
-    "bose-buds": dict(kind="round", color="#1f2024", skin="matte", case=dict(w=6., h=5.9, d=2.7, r=1.9, bevel=.9, inside="#141518"), bud=dict(size=(1.1, .8, 1.), face="#8f939b", wing="#2a2b2f"), gap=1.5),
-    "beats-buds": dict(kind="round", color="#c01523", skin="gloss", case=dict(w=7.0, h=4.9, d=2.6, r=2.3, bevel=1., inside="#1a1a1c", light="#ffffff"), bud=dict(size=(1.05, .74, .92), tip="#1a1a1c", face="#e23645")),
-    "nothing-ear": dict(kind="stem", color=WHITE, case=dict(w=5.6, h=5.6, d=2.2, r=.95, bevel=.3, see=True, lid=.5, inside="#ececee", light=None), bud=dict(l=1.9, tip="#f7f7f8", clear_stem=True), gap=1.4),
-    "jbl-buds": dict(kind="stem", color="#1f4fd1", skin="matte", case=dict(w=6.2, h=4.8, d=2.6, r=2.2, bevel=1., inside="#0f2f86"), bud=dict(l=1.9, tip="#173b9c", metal="#8fb0ff")),
-    "earbuds": dict(kind="stem", color="#2b2d32", skin="matte", case=dict(w=5.8, h=4.6, d=2.4, r=2., bevel=.85, inside="#17181b", light="#ffffff"), bud=dict(l=1.9, tip="#17181b", metal="#7d8088")),
-}
-NAMES = ["airpods-max", "airpods-max-noche", *OVER, "nothing-headphone", *BUDS]
+
+from buds import BUDS, buds
+
+NAMES = [*OVER, *BUDS]
 
 
 def build(name):
     reset(10, 10)
-    if name == "airpods-max":
-        return airpods_max(name)
-    if name == "airpods-max-noche":
-        return airpods_max(name, "#4b5568", "#1c2230")
-    if name == "nothing-headphone":
-        return see_through(name)
-    return over_ear(name, **OVER[name]) if name in OVER else buds(name, BUDS[name])
+    return OVER[name](name) if name in OVER else buds(name)

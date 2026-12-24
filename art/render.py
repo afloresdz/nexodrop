@@ -7,7 +7,7 @@ import studio
 
 studio.OUT, studio.SAMPLES = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 64
 CATALOGUE = {}
-for part in ("laptops", "desktops", "phones", "headphones"):
+for part in ("laptops", "desktops", "towers", "phones", "headphones"):
     m = importlib.import_module(part)
     CATALOGUE.update({n: m.build for n in m.NAMES})
 for n in sys.argv[3:] or CATALOGUE:
