@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Nexo",
+  "productName": "NexoDrop",
   "version": "0.1.0",
   "identifier": "app.nexo.desktop",
   "build": {
@@ -19,7 +19,7 @@
     "active": true,
     "targets": "all",
     "category": "Utility",
-    "shortDescription": "Tus equipos, juntos",
+    "shortDescription": "Tus archivos, de un equipo a otro",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "macOS": { "minimumSystemVersion": "13.0", "signingIdentity": "-" }
   }

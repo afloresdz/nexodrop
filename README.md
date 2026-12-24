@@ -1,10 +1,16 @@
-# Nexo (nombre provisional)
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="art/marca/logo-oscuro.svg">
+    <img src="art/marca/logo-claro.svg" alt="NexoDrop" height="56">
+  </picture>
+</h1>
 
-Archivos, portapapeles y cascos compartidos entre Mac, Windows, Android y, más adelante, iPhone. Sin cuentas ni nube.
+**Tus archivos, de un equipo a otro.** También lo que acabas de copiar, tus enlaces y tus cascos. Para Mac, Windows, Android y,
+más adelante, iPhone. Sin cuentas ni nube.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/oscuro.webp">
-  <img src="docs/img/claro.webp" alt="Ventana de Nexo: portátil, torre con monitor, cascos y dos móviles en fila, con un envío en marcha en la pantalla de la torre y, debajo, tarjetas con lo copiado y lo recibido">
+  <img src="docs/img/claro.webp" alt="Ventana de NexoDrop: portátil, torre con monitor, cascos y dos móviles en fila, con un envío en marcha en la pantalla de la torre y, debajo, tarjetas con lo copiado y lo recibido">
 </picture>
 
 Cada aparato se dibuja según su modelo. En su panel, «Cambiar aspecto» deja elegir entre 83 dibujos propios, inspirados en

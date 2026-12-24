@@ -110,7 +110,7 @@ impl Nexo {
             let Ok(conn) = self.trusted_link(id) else { continue };
             match request(&conn, &Request::ReleaseHeadset { address: address.into(), auto }).await {
                 Ok(reply) => expect_ok(reply)?,
-                Err(Error::Net(_) | Error::Timeout) => {}
+                Err(Error::Net(_) | Error::Lost | Error::Timeout) => {}
                 Err(e) => return Err(e),
             }
         }

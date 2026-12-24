@@ -143,7 +143,7 @@ private fun Share(uris: List<Uri>, text: String, direct: String?, finish: () -> 
                 val devices = s?.devices.orEmpty().filter { it.trusted }
                 if (s != null && devices.isEmpty()) Column(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                     Note("Aún no has añadido ningún equipo.")
-                    Pill("Abrir Nexo", tone = Tone.main, big = true) { context.startActivity(Intent(context, MainActivity::class.java)); finish() }
+                    Pill("Abrir NexoDrop", tone = Tone.main, big = true) { context.startActivity(Intent(context, MainActivity::class.java)); finish() }
                 } else LazyRow(Modifier.fillMaxWidth().height(172.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
                     items(devices, { it.id }) { d ->
                         val ready = d.online && (busy == null || busy == d.id) && (uris.isEmpty() || files != null)

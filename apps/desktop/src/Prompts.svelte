@@ -66,13 +66,13 @@
   .duo b.tall { font-size: 30cqw; line-height: 1.12; }
   .duo b.ask { font-size: 46cqmin; }
   .duo u { text-decoration: none; }
-  h1 { font-size: 23px; line-height: 1.2; font-weight: 690; text-wrap: balance; }
+  h1 { font-size: 22px; line-height: 1.2; font-weight: 700; text-wrap: balance; }
   .code { display: flex; gap: 6px; margin: 8px 0 4px; }
   .code span { display: grid; place-items: center; width: 44px; height: 56px; border-radius: 13px; background: var(--fill); font-size: 30px; font-weight: 640; }
   .code .gap { margin-left: 12px; }
   .gift { position: relative; display: flex; justify-content: center; margin-bottom: 26px; }
   .file { position: absolute; bottom: -14px; right: -20px; height: 62px; }
-  .warn { display: flex; gap: 6px; align-items: center; color: var(--bad); font-weight: 520; font-size: 13px; }
+  .warn { display: grid; grid-template-columns: auto auto; justify-content: center; gap: 8px; align-items: center; text-align: left; text-wrap: balance; color: var(--bad); font-weight: 520; font-size: 14px; }
   strong { font-weight: 620; }
   .acts { justify-self: stretch; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
   @media (max-width: 420px) { dialog { padding: 28px 18px 18px; } .code span { width: 38px; height: 50px; font-size: 26px; } }

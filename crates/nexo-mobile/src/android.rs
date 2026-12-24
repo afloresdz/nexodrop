@@ -139,7 +139,7 @@ fn guard<T>(env: &mut JNIEnv<'_>, fallback: T, work: impl FnOnce(&mut JNIEnv<'_>
 static ENGINE: RwLock<Option<Arc<Engine>>> = RwLock::new(None);
 
 fn engine() -> Result<Arc<Engine>, String> {
-    ENGINE.read().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| "Nexo está detenido".into())
+    ENGINE.read().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| "NexoDrop está detenido".into())
 }
 
 fn text(e: impl std::fmt::Display) -> String {

@@ -44,8 +44,8 @@
   /* Al elegir aspecto, el aparato ya se ve grande en la escena: aquí deja sitio a la cuadrícula. */
   .picking .art { height: 72px; margin: 0 0 12px; }
   .picking .art > :global(*) { scale: .545; transform-origin: 50% 100%; }
-  h1 { max-width: calc(100% - 20px); font-size: 24px; line-height: 1.2; font-weight: 690; padding-bottom: 1px; }
-  .change { margin-top: 10px; min-height: 30px; padding: 4px 13px; font-size: 13px; }
+  h1 { max-width: calc(100% - 20px); font-size: 22px; line-height: 1.2; font-weight: 700; padding-bottom: 1px; }
+  .change { margin-top: 10px; min-height: 30px; padding: 4px 13px; font-size: 14px; }
   .panel :global(.group) { display: block; border-radius: 16px; background: var(--fill); overflow: hidden; flex: none; }
   @media (max-width: 700px) {
     .panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 88%; border-radius: 28px 28px 0 0; padding-bottom: max(18px, env(safe-area-inset-bottom)); }

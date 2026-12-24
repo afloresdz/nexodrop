@@ -164,9 +164,9 @@ private fun Place(d: Drawn, name: String, h: Headset, idle: String, online: Bool
     val here = h.on == d.key
     val note = when { here -> "Suenan aquí"; d.key !in h.known -> "Sin emparejar por Bluetooth"; !online -> "Desconectado"; else -> idle }
     Entry(
-        name, note, tint = if (here) C.accent else C.ink, enabled = here || (!h.moving && online && d.key in h.known),
+        name, note, tint = if (here) C.tint else C.ink, enabled = here || (!h.moving && online && d.key in h.known),
         before = { Box(Modifier.width(46.dp), Alignment.Center) { DeviceArt(d, 46.dp, 32.dp) } },
-        after = { if (here) Icon(R.drawable.ic_check, 17.dp, C.accent) },
+        after = { if (here) Icon(R.drawable.ic_check, 17.dp, C.tint) },
     ) { if (!here) move() }
 }
 
@@ -200,14 +200,17 @@ fun SettingsSheet(me: Me, act: Act, askBluetooth: () -> Unit, askBattery: () -> 
                         background = it; settings.background = it
                         if (it) NexoService.start(context)
                     }
-                    if (background && !unlimited) Entry("Sin límite de batería", "Algunos móviles cierran Nexo para ahorrar. Con esto sigue disponible.", after = { Pill("Permitir", onClick = askBattery) })
+                    if (background && !unlimited) Entry("Sin límite de batería", "Algunos móviles cierran NexoDrop para ahorrar. Con esto sigue disponible.", after = { Pill("Permitir", onClick = askBattery) })
                 }
                 Group {
-                    Entry("Lo recibido se guarda en", "Descargas/Nexo", before = { Icon(R.drawable.ic_download_simple, 22.dp) }, after = { Icon(R.drawable.ic_caret_right, 13.dp, C.soft) }) {
+                    Entry("Lo recibido se guarda en", "Descargas/NexoDrop", before = { Icon(R.drawable.ic_download_simple, 22.dp) }, after = { Icon(R.drawable.ic_caret_right, 13.dp, C.soft) }) {
                         act.run { Opening.open(context, emptyList()) }
                     }
                 }
-                Line("Nexo ${BuildConfig.VERSION_NAME}", Type.small, C.soft)
+                Column(Modifier.padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                    Logo()
+                    Line("Versión ${BuildConfig.VERSION_NAME}", Type.small, C.soft)
+                }
             }
         }
     }
@@ -224,7 +227,7 @@ private fun Looks(shelves: List<Shelf>, value: String, skin: Int?, custom: Boole
             Title("Aspecto", Modifier.weight(1f).padding(end = 44.dp))
         }
         Group {
-            Entry("Automático", "El que corresponde a su modelo", tint = if (custom) C.ink else C.accent, after = { if (!custom) Icon(R.drawable.ic_check, 17.dp, C.accent) }) { pick(null) }
+            Entry("Automático", "El que corresponde a su modelo", tint = if (custom) C.ink else C.tint, after = { if (!custom) Icon(R.drawable.ic_check, 17.dp, C.tint) }) { pick(null) }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(shelves) { i, s -> Pill(s.name, tone = if (i == shelf) Tone.main else Tone.plain) { shelf = i } }
@@ -236,11 +239,11 @@ private fun Looks(shelves: List<Shelf>, value: String, skin: Int?, custom: Boole
                 val on = custom && look == value
                 val shape = RoundedCornerShape(20.dp)
                 Column(
-                    Modifier.press(shape, label = label) { pick(look) }.background(C.fill).then(if (on) Modifier.border(2.dp, C.accent, shape) else Modifier).padding(vertical = 14.dp, horizontal = 8.dp),
+                    Modifier.press(shape, label = label) { pick(look) }.background(C.fill).then(if (on) Modifier.border(2.dp, C.tint, shape) else Modifier).padding(vertical = 14.dp, horizontal = 8.dp),
                     Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
                 ) {
                     Box(Modifier.height(84.dp), Alignment.BottomCenter) { Shot(look, art(look).fit(122.dp, 80.dp), skin = skin) }
-                    Line(label, Type.label, if (on) C.accent else C.ink)
+                    Line(label, Type.label, if (on) C.tint else C.ink)
                 }
             }
         }

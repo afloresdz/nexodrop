@@ -25,7 +25,7 @@ async fn main() -> anyhow::Result<()> {
     let mut options = Options {
         data_dir: home.join(".nexo-cli"),
         name: nexo_platform::device_name(),
-        downloads: home.join("Nexo"),
+        downloads: home.join("NexoDrop"),
         port: 0,
         discovery: true,
     };

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <external-path name="recibido" path="Download/Nexo/" />
+    <external-path name="recibido" path="Download/NexoDrop/" />
     <cache-path name="copiado" path="copiado/" />
 </paths>

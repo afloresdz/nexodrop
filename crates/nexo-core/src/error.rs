@@ -8,6 +8,8 @@ pub enum Error {
     UnknownDevice,
     #[error("no hay conexión con el dispositivo")]
     Unreachable,
+    #[error("conexión perdida. Acerca los equipos y vuelve a intentarlo")]
+    Lost,
     #[error("el dispositivo no está emparejado")]
     NotTrusted,
     #[error("la otra persona lo ha rechazado")]
@@ -44,12 +46,30 @@ macro_rules! net_error {
     )*};
 }
 net_error!(
-    quinn::ConnectionError,
     quinn::ConnectError,
-    quinn::WriteError,
-    quinn::ReadError,
-    quinn::ReadExactError,
     quinn::ClosedStream,
     rustls::Error,
     mdns_sd::Error,
 );
+
+impl From<quinn::ConnectionError> for Error {
+    fn from(_: quinn::ConnectionError) -> Self { Error::Lost }
+}
+impl From<quinn::WriteError> for Error {
+    fn from(e: quinn::WriteError) -> Self {
+        if matches!(e, quinn::WriteError::ConnectionLost(_)) { Error::Lost } else { Error::Net(e.to_string()) }
+    }
+}
+impl From<quinn::ReadError> for Error {
+    fn from(e: quinn::ReadError) -> Self {
+        if matches!(e, quinn::ReadError::ConnectionLost(_)) { Error::Lost } else { Error::Net(e.to_string()) }
+    }
+}
+impl From<quinn::ReadExactError> for Error {
+    fn from(e: quinn::ReadExactError) -> Self {
+        match e {
+            quinn::ReadExactError::ReadError(e) => e.into(),
+            quinn::ReadExactError::FinishedEarly(_) => Error::Net(e.to_string()),
+        }
+    }
+}

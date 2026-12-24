@@ -28,7 +28,7 @@ object Opening {
     fun uri(context: Context, file: File): Uri = FileProvider.getUriForFile(context, "${context.packageName}.archivos", file)
 
     private fun folder(dir: File): Intent {
-        val id = "primary:Download/Nexo" + dir.path.removePrefix(App.nexo.received.path)
+        val id = "primary:Download/NexoDrop" + dir.path.removePrefix(App.nexo.received.path)
         val uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", id)
         return Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
     }

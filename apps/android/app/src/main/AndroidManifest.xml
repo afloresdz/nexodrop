@@ -30,7 +30,7 @@
         android:dataExtractionRules="@xml/copias"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/icono"
-        android:label="Nexo"
+        android:label="NexoDrop"
         android:localeConfig="@xml/idiomas"
         android:supportsRtl="true"
         android:theme="@style/Nexo"
@@ -55,7 +55,7 @@
             android:exported="true"
             android:taskAffinity=""
             android:theme="@style/Nexo.Encima">
-            <intent-filter android:label="Nexo">
+            <intent-filter android:label="NexoDrop">
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />

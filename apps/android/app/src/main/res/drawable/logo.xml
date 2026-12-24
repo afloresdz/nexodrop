@@ -1,0 +1,57 @@
+<!-- Generado por art/marca/generar.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="127.2dp" android:height="24dp" android:viewportWidth="530" android:viewportHeight="100">
+    <group android:scaleX="1" android:scaleY="1" android:translateX="0" android:translateY="0">
+        <path android:pathData="M15 1Q12 -1 10 4L1 30Q0 33 0 38V91Q0 100 9 100H29Q38 100 38 91V50L62 74V50Z">
+            <aapt:attr name="android:fillColor">
+              <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="89.57" android:endY="55.53">
+                <item android:offset="0.000" android:color="#FF72FFDA" />
+                <item android:offset="0.500" android:color="#FF00E7BA" />
+                <item android:offset="1.000" android:color="#FF36F4CD" />
+              </gradient>
+            </aapt:attr>
+        </path>
+        <group android:rotation="180" android:pivotX="50" android:pivotY="50">
+        <path android:pathData="M15 1Q12 -1 10 4L1 30Q0 33 0 38V91Q0 100 9 100H29Q38 100 38 91V50L62 74V50Z">
+            <aapt:attr name="android:fillColor">
+              <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="89.57" android:endY="55.53">
+                <item android:offset="0.000" android:color="#FF6B94FF" />
+                <item android:offset="0.500" android:color="#FF5854FA" />
+                <item android:offset="1.000" android:color="#FF8724FA" />
+              </gradient>
+            </aapt:attr>
+        </path>
+        </group>
+        <path android:pathData="M14 1L38 50V85Z">
+            <aapt:attr name="android:fillColor">
+              <gradient android:type="linear" android:startX="14" android:startY="1" android:endX="58.38" android:endY="13.68">
+                <item android:offset="0.000" android:color="#FF00675D" />
+                <item android:offset="1.000" android:color="#FF00D6AB" />
+              </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M86 99L62 50V15Z">
+            <aapt:attr name="android:fillColor">
+              <gradient android:type="linear" android:startX="62" android:startY="15" android:endX="106.38" android:endY="27.68">
+                <item android:offset="0.000" android:color="#FF5054FA" />
+                <item android:offset="1.000" android:color="#FF1C22BD" />
+              </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M14 1Q15 1 17 3L79 65L86 99Q85 99 83 97L21 35Z">
+            <aapt:attr name="android:fillColor">
+              <gradient android:type="linear" android:startX="14" android:startY="1" android:endX="107.52" android:endY="69.71">
+                <item android:offset="0.000" android:color="#FF65FCD0" />
+                <item android:offset="0.333" android:color="#FF44EAD8" />
+                <item android:offset="0.667" android:color="#FF6094FF" />
+                <item android:offset="1.000" android:color="#FF9775FF" />
+              </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M14 1L14 100H9Q0 100 0 91V38Q0 33 1 30L10 4Q12 -1 14 1" android:fillColor="#22FFFFFF" />
+        <path android:pathData="M86 99V0H91Q100 0 100 9V62Q100 67 99 70L90 96Q88 101 86 99" android:fillColor="#3332109A" />
+    </group>
+    <group android:translateX="128" android:translateY="17">
+        <path android:fillType="evenOdd" android:fillColor="@color/marca_texto" android:pathData="M0 60V0H12L42 39V0H55V60H43L13 21V60Z M107 42H74C76 52 89 54 96 47L105 53C91 70 61 60 61 38C61 7 110 6 107 42ZM74 33H95C93 22 77 22 74 33Z M108 16H123L132 29L141 16H156L140 38L156 60H141L132 47L123 60H108L124 38Z M211 0H234C276 0 276 60 234 60H211ZM224 12V48H234C258 48 258 12 234 12Z M272 60V16H284V23Q289 14 300 15V28Q285 27 285 41V60Z M355 75V16H367V21C380 8 402 17 402 38C402 59 381 68 368 56V75ZM367 38C367 54 390 54 390 38C390 22 367 22 367 38ZM157 38a23 23 0 1 0 46 0a23 23 0 1 0 -46 0ZM169 38a11 11 0 1 0 22 0a11 11 0 1 0 -22 0ZM303 38a23 23 0 1 0 46 0a23 23 0 1 0 -46 0ZM315 38a11 11 0 1 0 22 0a11 11 0 1 0 -22 0Z" />
+    </group>
+</vector>

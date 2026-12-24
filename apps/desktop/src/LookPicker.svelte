@@ -40,17 +40,17 @@
   .auto { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-radius: 16px; background: var(--fill); text-align: left; }
   .auto span { display: grid; }
   .auto strong { font-weight: 580; }
-  .auto .soft { font-size: 13px; }
-  .auto.on, .auto.on .soft { color: var(--accent); }
+  .auto .soft { font-size: 14px; }
+  .auto.on, .auto.on .soft { color: var(--tint); }
   .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-  .tabs button { padding: 5px 11px; border-radius: 99px; background: var(--fill); font-size: 13px; font-weight: 560; }
+  .tabs button { padding: 5px 11px; border-radius: 99px; background: var(--fill); font-size: 14px; font-weight: 560; }
   .tabs .on { background: var(--accent); color: var(--on-accent); }
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 8px; flex: 1 1 0; min-height: 0; margin: 0 -18px; padding: 0 18px; overflow-y: auto; scrollbar-width: none; }
-  .grid button { display: grid; grid-template-rows: 88px auto; justify-items: center; align-items: end; gap: 10px; padding: 12px 8px 9px; border-radius: 16px; background: var(--fill); font-size: 12.5px; font-weight: 540; transition: background .15s; }
+  .grid button { display: grid; grid-template-rows: 88px auto; justify-items: center; align-items: end; gap: 10px; padding: 12px 8px 9px; border-radius: 16px; background: var(--fill); font-size: 14px; font-weight: 540; transition: background .15s; }
   .auto:hover, .tabs button:not(.on):hover, .grid button:hover { background: var(--fill2); }
-  .grid .on { color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+  .grid .on { color: var(--tint); box-shadow: inset 0 0 0 2px var(--tint); }
   .cut { max-width: 100%; }
   .pic { display: block; }
   img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  p { font-size: 13px; text-align: center; padding: 0 12px; }
+  p { font-size: 14px; text-align: center; padding: 0 12px; }
 </style>

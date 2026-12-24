@@ -52,7 +52,7 @@
       </div>
     </div>
     <h1>{strangers.length ? "Toca el equipo que quieres añadir" : "Buscando equipos cerca"}</h1>
-    <p class="soft">Abre Nexo en el otro equipo, en la misma red, y pulsa «Añadir». Este será visible para todos durante diez minutos.</p>
+    <p class="soft">Abre NexoDrop en el otro equipo, en la misma red, y pulsa «Añadir». Este será visible para todos durante diez minutos.</p>
     <button class="more" aria-expanded={manual} onclick={() => (manual = !manual)}>¿No aparece?</button>
     {#if manual}
       <div class="manual" transition:slide={{ duration: 220 }}>
@@ -78,7 +78,7 @@
   .x { position: absolute; top: 16px; right: 16px; z-index: 2; }
   .radar { position: relative; justify-self: stretch; height: 330px; margin: 0 -28px 18px; overflow: hidden; background: linear-gradient(var(--fill), transparent); }
   .self { position: absolute; left: 50%; bottom: 16px; translate: -50% 0; }
-  .waves i { position: absolute; left: 50%; bottom: 54px; width: 620px; height: 620px; margin: 0 0 -310px -310px; border-radius: 50%; border: 3px solid var(--accent); background: radial-gradient(closest-side, transparent 55%, color-mix(in srgb, var(--accent) 16%, transparent)); scale: .2; opacity: 0; animation: wave 3.6s cubic-bezier(.2, .5, .5, 1) infinite; }
+  .waves i { position: absolute; left: 50%; bottom: 54px; width: 620px; height: 620px; margin: 0 0 -310px -310px; border-radius: 50%; border: 3px solid var(--tint); background: radial-gradient(closest-side, transparent 55%, color-mix(in srgb, var(--tint) 16%, transparent)); scale: .2; opacity: 0; animation: wave 3.6s cubic-bezier(.2, .5, .5, 1) infinite; }
   .waves i:nth-child(2) { animation-delay: 1.2s; }
   .waves i:nth-child(3) { animation-delay: 2.4s; }
   @keyframes wave { 14% { opacity: .6; } to { scale: 1; opacity: 0; } }
@@ -88,10 +88,10 @@
   .found button:active { scale: .96; }
   .pic { display: flex; align-items: flex-end; height: 94px; margin-bottom: 12px; }
   .found strong { max-width: 100%; font-weight: 610; }
-  .found .soft { font-size: 12.5px; }
-  h1 { font-size: 23px; line-height: 1.2; font-weight: 690; }
+  .found .soft { font-size: 14px; }
+  h1 { font-size: 22px; line-height: 1.2; font-weight: 700; }
   .in > p { margin-top: 8px; max-width: 40ch; }
-  .more { margin-top: 10px; min-height: 36px; padding: 0 10px; font-weight: 560; color: var(--accent); }
+  .more { margin-top: 10px; min-height: 36px; padding: 0 10px; font-weight: 560; color: var(--tint); }
   .manual { justify-self: stretch; display: grid; gap: 12px; padding: 6px 0 4px; }
   form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   form .btn { min-height: 40px; }

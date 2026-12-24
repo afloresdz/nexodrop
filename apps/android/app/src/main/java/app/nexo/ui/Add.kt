@@ -85,7 +85,7 @@ fun AddScreen(s: Snapshot, act: Act, close: () -> Unit) {
         }
         Column(Modifier.widthIn(max = 460.dp).navigationBarsPadding().padding(horizontal = 26.dp, vertical = 30.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
             Title(if (found.isEmpty()) "Buscando equipos cerca" else "Toca el equipo que quieres añadir")
-            Note("Abre Nexo en el otro equipo, en la misma wifi, y pulsa «Añadir». Este móvil será visible para todos durante diez minutos.")
+            Note("Abre NexoDrop en el otro equipo, en la misma wifi, y pulsa «Añadir». Este móvil será visible para todos durante diez minutos.")
             Pill("¿No aparece?", after = R.drawable.ic_caret_down) { manual = !manual }
             AnimatedVisibility(manual) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -107,7 +107,7 @@ fun AddScreen(s: Snapshot, act: Act, close: () -> Unit) {
 
 @Composable
 private fun Found(d: Device, enabled: Boolean, pick: () -> Unit) {
-    Column(Modifier.width(128.dp).press(RoundedCornerShape(22.dp), enabled, "Emparejar", onClick = pick).padding(vertical = 12.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(128.dp).press(RoundedCornerShape(20.dp), enabled, "Emparejar", onClick = pick).padding(vertical = 12.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.height(96.dp).padding(bottom = 12.dp), Alignment.BottomCenter) { DeviceArt(d, 116.dp, 84.dp) }
         Line(d.name, Type.strong)
         Line(d.platform.label, Type.small, C.soft)
@@ -117,7 +117,7 @@ private fun Found(d: Device, enabled: Boolean, pick: () -> Unit) {
 @Composable
 private fun Waves(modifier: Modifier) {
     val at = rememberInfiniteTransition(label = "radar").animateFloat(0f, 1f, infiniteRepeatable(tween(3900, easing = LinearEasing)), label = "ondas")
-    val color = C.accent
+    val color = C.tint
     val fade = Brush.verticalGradient(.78f to Color.Black, 1f to Color.Transparent)
     // Las ondas se pierden al llegar al texto.
     Canvas(modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {

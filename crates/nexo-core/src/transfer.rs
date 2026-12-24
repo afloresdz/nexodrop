@@ -256,7 +256,7 @@ impl Nexo {
             while paths.len() < expected {
                 tokio::select! {
                     r = finished.recv() => paths.push(r.expect("el emisor vive en `incoming`")?),
-                    _ = &mut closed => return Err(Error::Unreachable),
+                    _ = &mut closed => return Err(Error::Lost),
                 }
             }
             Ok(paths)
@@ -460,7 +460,7 @@ async fn pull_file(recv: &mut RecvStream, plan: &Plan, done: &AtomicU64) -> Resu
 
     while pos < plan.offered.size {
         let want = (plan.offered.size - pos).min(CHUNK as u64) as usize;
-        let n = recv.read(&mut buf[..want]).await?.ok_or(Error::Unreachable)?;
+        let n = recv.read(&mut buf[..want]).await?.ok_or(Error::Lost)?;
         hash.update(&buf[..n]);
         file.write_all(&buf[..n]).await?;
         pos += n as u64;

@@ -80,10 +80,10 @@
   .over .glow { opacity: .9; }
 
   .cap { position: absolute; top: 100%; left: 50%; translate: -50% 0; width: calc(100% + 40px); margin-top: 18px; display: grid; justify-items: center; line-height: 1.35; }
-  .cap strong { max-width: 100%; font-size: 15px; font-weight: 610; letter-spacing: -.01em; }
-  .sub { display: flex; align-items: center; justify-content: center; gap: 9px; max-width: 100%; color: var(--soft); font-size: 13px; white-space: nowrap; }
-  .pill { padding: 1px 11px; margin-top: 1px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-  .fresh .sub { color: var(--accent); font-weight: 560; }
+  .cap strong { max-width: 100%; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+  .sub { display: flex; align-items: center; justify-content: center; gap: 9px; max-width: 100%; color: var(--soft); font-size: 14px; white-space: nowrap; }
+  .pill { padding: 1px 11px; margin-top: 1px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .fresh .sub { color: var(--tint); font-weight: 560; }
 
   .veil { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .2); -webkit-backdrop-filter: blur(10px) saturate(1.7); backdrop-filter: blur(10px) saturate(1.7); }
   .ring { position: relative; display: grid; place-items: center; width: min(58cqmin, 112px); aspect-ratio: 1; }

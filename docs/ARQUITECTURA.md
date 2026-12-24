@@ -8,7 +8,8 @@ crates/nexo-core          El motor. No conoce ningún sistema operativo.
 crates/nexo-platform      Portapapeles, cascos y batería de macOS, Windows y Linux.
 crates/nexo-mobile        El motor visto desde el móvil: funciones JNI que hablan en JSON.
 crates/nexo-cli           Consola para probar entre equipos.
-art/                      Modelos 3D de los equipos, los fondos y el icono.
+art/                      Modelos 3D de los equipos y los fondos.
+art/marca/                Logo, símbolo y colores de NexoDrop.
 ```
 
 El motor recibe un `Host` (portapapeles, cascos, batería) y ofrece dos cosas: `snapshot()`, el estado entero, y métodos
@@ -57,7 +58,7 @@ nunca se sobrescribe nada. Los enlaces solo pueden ser `http` o `https`.
   una ventana invisible que lo toma, manda lo copiado y se cierra. En el menú del texto seleccionado no hace falta ni copiar.
 - Lo que se comparte desde otra app llega como contenido prestado, sin ruta: el motor lo lee del descriptor abierto
   (`send_shared`), sin copiarlo antes.
-- Lo recibido va a `Download/Nexo`, sin pedir permiso de almacenamiento.
+- Lo recibido va a `Download/NexoDrop`, sin pedir permiso de almacenamiento.
 - Los cascos usan por reflexión métodos que no son API pública. Si el fabricante los quita, la app lo dice y sigue sin ellos.
 
 ## Imágenes de la interfaz
@@ -98,7 +99,27 @@ python art/wallpapers.py renders 40
 python art/export.py renders apps/desktop/src/art
 ```
 
-El icono: `python art/icon.py icono.png 96` y, en `apps/desktop`, `npx tauri icon icono.png`.
+## Marca
+
+El código, los paquetes y el servicio de red conservan el nombre corto, `nexo`: cambiarlo separaría los equipos ya emparejados.
+
+Los colores están en `art/marca/colores.json` y se repiten en `app.css` y `Theme.kt`. El azul dice dónde pulsar; el naranja es
+solo para lo que está en camino, siempre con su cifra; la menta y el violeta, solo para la N. El logo sale en la bienvenida y en
+los ajustes del propio equipo; el resto de la app es de los equipos.
+
+`python art/marca/generar.py` saca de los SVG el logo de cada app, los iconos de Android y los de partida para el escritorio. Con
+esos, en `apps/desktop`:
+
+```bash
+npx tauri icon ../../art/marca/icono-windows.svg -o /tmp/iconos
+```
+
+```bash
+npx tauri icon ../../art/marca/icono-mac.svg -o /tmp/iconos-mac
+```
+
+De la segunda salida solo se usa `icon.icns`: el Mac espera margen alrededor de la placa. La bandeja sale de `tray.svg` a 44
+píxeles y de `tray-windows.svg` a 32, con `-p`.
 
 ## Deuda conocida
 

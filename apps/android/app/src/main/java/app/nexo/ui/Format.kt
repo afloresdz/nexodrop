@@ -43,11 +43,11 @@ fun ago(at: Long, now: Long): String {
 /** Lo que se cuenta de un envío debajo de su nombre. */
 fun detail(t: Transfer): String = when (t.state) {
     TransferState.waiting -> "Esperando respuesta"
-    TransferState.active -> listOf("${bytes(t.done)} de ${bytes(t.size)}", remaining(t)).filter(String::isNotEmpty).joinToString(", quedan ")
+    TransferState.active -> listOf("${t.percent} %", remaining(t)).filter(String::isNotEmpty).joinToString(", quedan ")
     TransferState.done -> if (t.files > 1) "${t.files} archivos, ${bytes(t.size)}" else bytes(t.size)
     TransferState.declined -> "Rechazado"
     TransferState.cancelled -> "Cancelado"
-    TransferState.failed -> t.error?.let { "No se completó: $it" } ?: "No se completó"
+    TransferState.failed -> t.error?.replaceFirstChar(Char::uppercase) ?: "No se completó"
 }
 
 fun extension(name: String) = Regex("""\.([A-Za-z0-9]{1,5})$""").find(name)?.groupValues?.get(1)?.lowercase().orEmpty()

@@ -64,9 +64,9 @@
 
 <style>
   .send { flex: none; }
-  h2 { margin: 0 0 7px 6px; font-size: 13px; font-weight: 580; letter-spacing: 0; color: var(--soft); }
+  h2 { margin: 0 0 7px 6px; font-size: 14px; font-weight: 580; letter-spacing: 0; color: var(--soft); }
   .acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; flex: none; }
-  .acts button { display: grid; justify-items: center; align-content: center; gap: 6px; height: 74px; border-radius: 16px; background: var(--fill); font-size: 13px; font-weight: 560; transition: background .15s, scale .2s var(--out); }
+  .acts button { display: grid; justify-items: center; align-content: center; gap: 6px; height: 74px; border-radius: 16px; background: var(--fill); font-size: 14px; font-weight: 560; transition: background .15s, scale .2s var(--out); }
   .acts button:hover { background: var(--fill2); }
   .acts button:active { scale: .965; }
   .acts button.on { background: var(--accent); color: var(--on-accent); }
@@ -76,5 +76,5 @@
   .btn.big { flex: none; }
   .bad { margin-top: auto; }
   .bad.sure { background: var(--bad); color: var(--card); }
-  .note { text-align: center; font-size: 13px; padding: 0 12px; }
+  .note { text-align: center; font-size: 14px; padding: 0 12px; }
 </style>

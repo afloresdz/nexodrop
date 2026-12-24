@@ -196,7 +196,7 @@ private fun Caption(item: Item, s: Snapshot, modifier: Modifier) {
         Line(name, Type.name)
         Spacer(Modifier.height(3.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Line(note, Type.small, if (item is Item.Other && !item.d.trusted) C.accent else C.soft)
+            Line(note, Type.small, if (item is Item.Other && !item.d.trusted) C.tint else C.soft)
             if (level != null) Battery(level, charging)
         }
     }

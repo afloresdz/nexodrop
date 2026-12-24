@@ -13,6 +13,7 @@
   import HeadsetPanel from "./HeadsetPanel.svelte";
   import HeadsetView from "./HeadsetView.svelte";
   import Icon from "./Icon.svelte";
+  import Logo from "./Logo.svelte";
   import PairSheet from "./PairSheet.svelte";
   import Prompts from "./Prompts.svelte";
   import Recent from "./Recent.svelte";
@@ -183,8 +184,9 @@
           {/each}
           {#if !s.devices.length}
             <div class="hello">
+              <Logo />
               <h1>Trae aquí tus otros equipos</h1>
-              <p class="soft">Instala Nexo en ellos y conéctalos a la misma red. Podrás pasarles archivos, copiar en uno y pegar en otro, y turnarte los cascos.</p>
+              <p class="soft">Instala NexoDrop en ellos y conéctalos a la misma red. Podrás pasarles archivos, copiar en uno y pegar en otro, y turnarte los cascos.</p>
               <button class="btn main big" onclick={() => (open = { kind: "pair" })}><Icon name="plus" size={15} />Añadir equipo</button>
             </div>
           {/if}
@@ -215,7 +217,7 @@
   header { position: relative; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px 0 16px; min-height: 52px; }
   :global([data-os="macos"]) header { padding-left: 86px; }
   .right { display: flex; gap: 8px; }
-  .demo { position: absolute; left: 50%; translate: -50% 0; font-size: 12.5px; color: var(--soft); white-space: nowrap; pointer-events: none; }
+  .demo { position: absolute; left: 50%; translate: -50% 0; font-size: 14px; color: var(--soft); white-space: nowrap; pointer-events: none; }
   .end { display: none; }
   .who { position: relative; }
   .menu { position: absolute; top: calc(100% + 8px); left: 0; width: 312px; padding: 6px; border-radius: 20px; background: var(--glass); -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--float); transform-origin: 20% 0; }
@@ -223,8 +225,8 @@
   .menu button:hover { background: var(--fill); }
   .menu span { display: grid; }
   .menu strong { font-weight: 590; }
-  .menu .soft { font-size: 12.5px; }
-  .menu [aria-checked="true"] { color: var(--accent); }
+  .menu .soft { font-size: 14px; }
+  .menu [aria-checked="true"] { color: var(--tint); }
 
   .stage { position: relative; display: flex; overflow: auto hidden; scrollbar-width: none; }
   .stage::-webkit-scrollbar { display: none; }
@@ -234,7 +236,8 @@
 
   .hello { width: 330px; margin-left: 30px; align-self: center; display: grid; justify-items: start; gap: 12px; }
   .hello h1 { font-size: 32px; line-height: 1.08; font-weight: 700; letter-spacing: -.028em; }
-  .hello p { font-size: 15px; }
+  .hello :global(.logo) { margin-bottom: 12px; }
+  .hello p { font-size: 16px; }
   .hello .btn { margin-top: 6px; }
 
   .thrown { position: fixed; z-index: 60; height: 74px; pointer-events: none; }

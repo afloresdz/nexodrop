@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
                     val now = s
                     if (now != null) Home(now, wanted) { wanted = null }
                     else if (failure != null) Column(Modifier.align(Alignment.Center).padding(32.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
-                        Title("Nexo no ha podido arrancar")
+                        Title("NexoDrop no ha podido arrancar")
                         Note(failure!!)
                         Pill("Reintentar", tone = Tone.main, big = true) { App.nexo.start() }
                     }
@@ -257,7 +257,7 @@ private fun TopBar(v: Visibility, act: Act, add: (() -> Unit)?, settings: () -> 
         Box {
             Pill(seen.title, icon = seen.icon, after = R.drawable.ic_caret_down) { menu = true }
             DropdownMenu(menu, { menu = false }, Modifier.width(300.dp), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp), shape = RoundedCornerShape(24.dp), containerColor = C.card, shadowElevation = 16.dp) {
-                for (it in Seen.entries) Entry(it.title, it.note, tint = if (it == seen) C.accent else C.ink, before = { Icon(it.icon, 21.dp, if (it == seen) C.accent else C.ink) }) {
+                for (it in Seen.entries) Entry(it.title, it.note, tint = if (it == seen) C.tint else C.ink, before = { Icon(it.icon, 21.dp, if (it == seen) C.tint else C.ink) }) {
                     menu = false
                     act.run { App.nexo.setVisibility(it.v) }
                 }
@@ -276,8 +276,9 @@ private fun Hello(s: Snapshot, add: () -> Unit) {
             Shot("macbook-air", art("macbook-air").fit(250.dp, 170.dp), Modifier.glow(Color(0xFFEE2F7B)), 3)
             DeviceArt(s.me, 130.dp, 118.dp, Modifier.offset((-18).dp, 14.dp).glow(Skins.color(s.me.id)))
         }
+        Logo(Modifier.padding(bottom = 20.dp))
         androidx.compose.material3.Text("Trae aquí tus otros equipos", color = C.ink, style = Type.hero, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Note("Instala Nexo en tu Mac o tu PC y conéctalo a la misma wifi. Podrás pasarle archivos, copiar en uno y pegar en otro, y turnarte los cascos.", Modifier.padding(top = 12.dp, bottom = 24.dp).widthIn(max = 420.dp))
+        Note("Instala NexoDrop en tu Mac o tu PC y conéctalo a la misma wifi. Podrás pasarle archivos, copiar en uno y pegar en otro, y turnarte los cascos.", Modifier.padding(top = 12.dp, bottom = 24.dp).widthIn(max = 420.dp))
         Pill("Añadir equipo", icon = R.drawable.ic_plus, tone = Tone.main, big = true, onClick = add)
     }
 }
@@ -311,13 +312,13 @@ private fun Wide(text: String, icon: Int, tone: Tone = Tone.main, enabled: Boole
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.Key(text: String, icon: Int, enabled: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(20.dp)
     Column(
         Modifier.weight(1f).height(84.dp).press(shape, enabled, onClick = onClick).background(C.card),
         Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         val ink = if (enabled) C.ink else C.ink.copy(alpha = .35f)
-        Icon(icon, 25.dp, if (enabled) C.accent else ink)
+        Icon(icon, 25.dp, if (enabled) C.tint else ink)
         Line(text, Type.label, ink)
     }
 }

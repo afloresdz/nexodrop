@@ -21,12 +21,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - nombre: Nexo-Mac
+          - nombre: NexoDrop-Mac
             os: macos-latest
             targets: aarch64-apple-darwin x86_64-apple-darwin
             build: --target universal-apple-darwin --bundles dmg
             archivo: target/universal-apple-darwin/release/bundle/dmg/*.dmg
-          - nombre: Nexo-Windows
+          - nombre: NexoDrop-Windows
             os: windows-latest
             targets: x86_64-pc-windows-msvc
             build: --target x86_64-pc-windows-msvc --bundles nsis
@@ -55,7 +55,7 @@ jobs:
       - run: cargo test --locked -p nexo-core -p nexo-platform
 
   android:
-    name: Nexo-Android
+    name: NexoDrop-Android
     if: inputs.cuales != 'escritorio'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -70,7 +70,7 @@ jobs:
         working-directory: apps/android
       - uses: actions/upload-artifact@v7
         with:
-          name: Nexo-Android
+          name: NexoDrop-Android
           path: apps/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - run: cargo test --locked -p nexo-core -p nexo-mobile

@@ -36,10 +36,10 @@
   .group button:hover:not(:disabled) { background: var(--fill); }
   .group button + button { box-shadow: 0 -.5px 0 var(--line); }
   .group button:disabled { opacity: .5; }
-  .group button[aria-pressed="true"] { color: var(--accent); }
+  .group button[aria-pressed="true"] { color: var(--tint); }
   .pic { display: grid; place-items: center; }
   span { display: grid; }
   strong { font-weight: 580; }
-  .soft { font-size: 13px; }
+  .soft { font-size: 14px; }
   p { text-align: center; }
 </style>

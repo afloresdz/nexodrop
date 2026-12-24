@@ -1,4 +1,4 @@
-//! Motor de Nexo. No sabe nada de interfaces ni de APIs de un sistema concreto:
+//! Motor de NexoDrop. No sabe nada de interfaces ni de APIs de un sistema concreto:
 //! recibe un [`Host`] con el portapapeles y los cascos del equipo y expone un estado
 //! ([`Snapshot`]) y unas órdenes ([`Nexo`]).
 

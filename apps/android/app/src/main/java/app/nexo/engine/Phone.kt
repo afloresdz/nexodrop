@@ -34,7 +34,7 @@ internal class Phone(
         return if (level !in 0..100) -1 else level + if (power.isCharging) 1000 else 0
     }
 
-    fun writeText(text: String) = clipboard.setPrimaryClip(ClipData.newPlainText("Nexo", text))
+    fun writeText(text: String) = clipboard.setPrimaryClip(ClipData.newPlainText("NexoDrop", text))
 
     fun writeImage(png: ByteArray) {
         val dir = File(context.cacheDir, "copiado").apply { mkdirs() }
@@ -42,7 +42,7 @@ internal class Phone(
         val file = File(dir, "imagen-${System.currentTimeMillis()}.png").apply { writeBytes(png) }
         dir.listFiles()?.sortedByDescending { it.name }?.drop(3)?.forEach { it.delete() }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.archivos", file)
-        clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, "Nexo", uri))
+        clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, "NexoDrop", uri))
     }
 
     /** Descriptor de un archivo que presta otra app; pasa a ser del motor. */

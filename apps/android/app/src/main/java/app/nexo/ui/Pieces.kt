@@ -72,7 +72,7 @@ private fun Tile(size: Dp, color: Color, content: @Composable () -> Unit) =
 
 @Composable
 private fun Card(modifier: Modifier, enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(20.dp)
     Box(
         modifier.fillMaxWidth().shadow(if (C.dark) 0.dp else 10.dp, shape, spotColor = Color(0x30000000), ambientColor = Color(0x18000000))
             .press(shape, enabled, onClick = onClick).background(C.card).border(.6.dp, C.line, shape),
@@ -99,7 +99,7 @@ fun FileCard(t: Transfer, now: Long, modifier: Modifier = Modifier, open: () -> 
                 if (t.live) RoundButton(R.drawable.ic_x, "Cancelar ${t.title}", size = 38.dp, ink = C.soft, onClick = cancel)
                 else if (ready) Icon(if (t.files == 1) R.drawable.ic_arrow_square_out else R.drawable.ic_folder_open, 20.dp, C.soft, Modifier.padding(end = 6.dp))
             }
-            if (t.live) Bar(if (t.state == TransferState.waiting) null else t.percent, Skins.color(t.device), Modifier.padding(top = 12.dp, start = 2.dp, end = 2.dp, bottom = 2.dp))
+            if (t.live) Bar(if (t.state == TransferState.waiting) null else t.percent, Modifier.padding(top = 12.dp, start = 2.dp, end = 2.dp, bottom = 2.dp))
         }
     }
 }

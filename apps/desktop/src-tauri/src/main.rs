@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Envoltorio de escritorio: bandeja, ventana, notificaciones y puente con la interfaz.
 //! El motor vive en este proceso; la ventana se destruye al cerrarla para no gastar
-//! memoria mientras Nexo trabaja en segundo plano.
+//! memoria mientras NexoDrop trabaja en segundo plano.
 
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
@@ -183,7 +183,7 @@ fn show(app: &AppHandle) {
         return;
     }
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-        .title("Nexo")
+        .title("NexoDrop")
         .inner_size(1080.0, 720.0)
         .min_inner_size(380.0, 560.0);
     // En el Mac la interfaz llega hasta arriba y los botones de ventana flotan encima.
@@ -210,7 +210,7 @@ fn show(app: &AppHandle) {
 /// oscuro ni, en Windows 11, una barra de título de otro color.
 fn paint(w: &WebviewWindow) {
     let dark = w.theme().is_ok_and(|t| t == Theme::Dark);
-    let (r, g, b) = if dark { (0x0c, 0x0c, 0x0e) } else { (0xed, 0xed, 0xef) };
+    let (r, g, b) = if dark { (0x10, 0x10, 0x13) } else { (0xee, 0xee, 0xf1) };
     let _ = w.set_background_color(Some(Color(r, g, b, 255)));
     #[cfg(windows)]
     if let Ok(hwnd) = w.hwnd() {
@@ -222,15 +222,74 @@ fn paint(w: &WebviewWindow) {
     }
 }
 
+/// La N en una sola tinta. La barra de menús del Mac la tiñe ella misma; en los demás, blanca
+/// salvo que la barra de tareas sea clara.
+fn tray_icon() -> tauri::Result<Image<'static>> {
+    if cfg!(target_os = "macos") {
+        return Image::from_bytes(include_bytes!("../icons/tray.png"));
+    }
+    let icon = Image::from_bytes(include_bytes!("../icons/tray-windows.png"))?;
+    #[cfg(windows)]
+    if taskbar::light() {
+        return Ok(icon);
+    }
+    let white = icon.rgba().chunks_exact(4).flat_map(|p| [255, 255, 255, p[3]]).collect();
+    Ok(Image::new_owned(white, icon.width(), icon.height()))
+}
+
+/// La barra de tareas de Windows tiene su propio modo claro u oscuro, distinto del de las apps.
+#[cfg(windows)]
+mod taskbar {
+    use windows::{
+        Win32::System::Registry::{
+            HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, RRF_RT_REG_DWORD, RegGetValueW,
+            RegNotifyChangeKeyValue, RegOpenKeyExW,
+        },
+        core::{PCWSTR, w},
+    };
+
+    const KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+
+    pub fn light() -> bool {
+        let (mut on, mut size) = (0u32, 4u32);
+        // SAFETY: se pide un DWORD y se da sitio para uno.
+        let res = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, KEY, w!("SystemUsesLightTheme"), RRF_RT_REG_DWORD, None, Some((&raw mut on).cast()), Some(&mut size))
+        };
+        res.is_ok() && on == 1
+    }
+
+    /// Espera a que cambie, sin gastar nada mientras tanto. No vuelve.
+    pub fn watch(changed: impl Fn()) {
+        let mut key = HKEY::default();
+        // SAFETY: la clave se abre una vez y queda abierta mientras viva el hilo.
+        if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, KEY, None, KEY_NOTIFY, &mut key) }.is_err() {
+            return;
+        }
+        while unsafe { RegNotifyChangeKeyValue(key, false, REG_NOTIFY_CHANGE_LAST_SET, None, false) }.is_ok() {
+            changed();
+        }
+    }
+}
+
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Abrir Nexo", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Abrir NexoDrop", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
-    // La barra de menús del Mac tiñe ella misma una silueta; los demás usan el icono en color.
-    let icon = if cfg!(target_os = "macos") { include_bytes!("../icons/tray.png").as_slice() } else { include_bytes!("../icons/64x64.png") };
+    #[cfg(windows)]
+    {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            taskbar::watch(|| {
+                if let (Some(tray), Ok(icon)) = (app.tray_by_id("nexo"), tray_icon()) {
+                    let _ = tray.set_icon(Some(icon));
+                }
+            });
+        });
+    }
     TrayIconBuilder::with_id("nexo")
-        .icon(Image::from_bytes(icon)?)
+        .icon(tray_icon()?)
         .icon_as_template(cfg!(target_os = "macos"))
-        .tooltip("Nexo")
+        .tooltip("NexoDrop")
         .menu(&Menu::with_items(app, &[&open, &quit])?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
@@ -349,10 +408,10 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("no se pudo iniciar Nexo");
+        .expect("no se pudo iniciar NexoDrop");
 
     app.run(|app, event| match event {
-        // Cerrar la ventana no cierra Nexo: solo «Salir», que lleva código.
+        // Cerrar la ventana no cierra NexoDrop: solo «Salir», que lleva código.
         RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
         RunEvent::Exit => app.state::<Nexo>().shutdown(),
         #[cfg(target_os = "macos")]

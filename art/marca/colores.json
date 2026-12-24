@@ -1,0 +1,29 @@
+{
+  "base": {
+    "menta": "#51F7CC",
+    "violeta": "#7745F8",
+    "noche": "#03052B",
+    "progreso": "#FF6024",
+    "radio": "20px",
+    "pildora": "999px",
+    "unidad": "4px"
+  },
+  "claro": {
+    "fondo": "#EEEEF1",
+    "tarjeta": "#FFFFFF",
+    "texto": "#16171C",
+    "secundario": "#5D606B",
+    "accion": "#2459F5",
+    "icono": "#2459F5",
+    "pista": "#E4E5EA"
+  },
+  "oscuro": {
+    "fondo": "#101013",
+    "tarjeta": "#202024",
+    "texto": "#F6F6FA",
+    "secundario": "#B0B1BC",
+    "accion": "#315FE5",
+    "icono": "#86AAFF",
+    "pista": "#424249"
+  }
+}

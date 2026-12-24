@@ -125,6 +125,10 @@ fun Battery(level: Int, charging: Boolean, color: Color = C.soft) {
     }
 }
 
+/** La N y el nombre completo. Solo en la bienvenida y en «Este móvil»; el resto de la app es de los equipos. */
+@Composable
+fun Logo(modifier: Modifier = Modifier) = Image(painterResource(R.drawable.logo), "NexoDrop", modifier)
+
 /** Progreso de un envío. Sin porcentaje todavía, da vueltas. */
 @Composable
 fun Ring(percent: Int?, size: Dp, color: Color = Color.White, track: Color = Color(0x47FFFFFF), text: Boolean = true) {
@@ -143,8 +147,9 @@ fun Ring(percent: Int?, size: Dp, color: Color = Color.White, track: Color = Col
 }
 
 @Composable
-fun Bar(percent: Int?, color: Color, modifier: Modifier = Modifier) {
-    val track = C.fill2
+fun Bar(percent: Int?, modifier: Modifier = Modifier) {
+    val track = C.track
+    val color = C.go
     val at by animateFloatAsState((percent ?: 0) / 100f, tween(220), label = "avance")
     val seek = if (percent == null) rememberInfiniteTransition(label = "espera").animateFloat(0f, .7f, infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "ida y vuelta").value else 0f
     Canvas(modifier.fillMaxWidth().heightIn(5.dp, 5.dp)) {
@@ -191,7 +196,7 @@ fun Toggle(title: String, note: String? = null, on: Boolean, enabled: Boolean = 
 @Composable
 fun Field(value: String, set: (String) -> Unit, hint: String, modifier: Modifier = Modifier, options: KeyboardOptions = KeyboardOptions.Default, done: () -> Unit) {
     BasicTextField(
-        value, set, modifier.fillMaxWidth().semantics { contentDescription = hint }, singleLine = true, textStyle = Type.body.copy(color = C.ink), cursorBrush = SolidColor(C.accent),
+        value, set, modifier.fillMaxWidth().semantics { contentDescription = hint }, singleLine = true, textStyle = Type.body.copy(color = C.ink), cursorBrush = SolidColor(C.tint),
         keyboardOptions = options, keyboardActions = KeyboardActions { done() },
         decorationBox = { inner ->
             Box(Modifier.clip(RoundedCornerShape(16.dp)).background(C.fill).heightIn(min = 52.dp).padding(horizontal = 16.dp), Alignment.CenterStart) {

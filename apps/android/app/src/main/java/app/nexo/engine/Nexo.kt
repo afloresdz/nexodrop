@@ -44,7 +44,7 @@ class Nexo(private val context: Context) {
     val events = _events.asSharedFlow()
 
     val headsets = Headsets(context)
-    val received: File = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Nexo")
+    val received: File = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NexoDrop")
 
     fun start() { scope.launch { startNow() } }
 

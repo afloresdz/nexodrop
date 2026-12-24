@@ -32,13 +32,13 @@ y ser muy claro en cada equipo sobre lo que hace solo y lo que pide un toque.
 
 - Desde noviembre de 2025 **Quick Share de Android habla con AirDrop** en los Pixel 10, y Google lo está extendiendo a
   otras marcas durante 2026 [V]. Exige que el iPhone esté en «Todos durante 10 minutos» [V]. No he encontrado nada
-  equivalente para Windows [V, ausencia en la búsqueda]: **ese es el hueco más claro para Nexo**.
+  equivalente para Windows [V, ausencia en la búsqueda]: **ese es el hueco más claro para NexoDrop**.
 - Desde iOS 26 Apple ofrece el framework **Wi-Fi Aware**, que permite conexiones directas sin router a apps de la App
   Store, a partir del iPhone 12 [V]. Es la vía para no depender de la red. Aviso: en los foros de Apple hay
   desarrolladores que no consiguen que iPhone y Android se entiendan de forma fiable [V].
 - Hablar el protocolo de Quick Share daría compatibilidad con Android **sin instalar nada en el móvil**. Existe una
   implementación en Rust, `rquickshare`, para Linux y macOS, publicada como GPL-3.0 [V]. Copiar su código obligaría a que
-  Nexo fuera GPL: si se quiere otra licencia, hay que implementarlo aparte a partir del protocolo documentado.
+  NexoDrop fuera GPL: si se quiere otra licencia, hay que implementarlo aparte a partir del protocolo documentado.
 
 ### Portapapeles universal
 
@@ -46,9 +46,9 @@ y ser muy claro en cada equipo sobre lo que hace solo y lo que pide un toque.
   focus, your app cannot access clipboard data»* [V]. Copiar en Android y pegar en el PC necesita un gesto: botón en la
   notificación, ajuste rápido o la acción del menú de texto.
 - iOS muestra un aviso al leer el portapapeles y suspende las apps en segundo plano [C].
-- **Atajo interesante si hay un Mac:** Apple ya sincroniza iPhone → Mac. Nexo ve esa copia en el Mac como cualquier otra
+- **Atajo interesante si hay un Mac:** Apple ya sincroniza iPhone → Mac. NexoDrop ve esa copia en el Mac como cualquier otra
   y la reenvía a Windows y Android, así que el iPhone participaría sin app [C; primera prueba que haría].
-- Los gestores de contraseñas marcan sus copias como secretas. Nexo respeta esas marcas en macOS y Windows.
+- Los gestores de contraseñas marcan sus copias como secretas. NexoDrop respeta esas marcas en macOS y Windows.
 
 ### Cascos
 
@@ -65,7 +65,7 @@ y ser muy claro en cada equipo sobre lo que hace solo y lo que pide un toque.
   - En la práctica: un Android podría recibir los cascos para escuchar música, no garantizar el micrófono. Al no ser API
     pública, Google puede cerrarla y Google Play puede poner pegas [C]. Falta probarlo en un móvil.
 - **iPhone:** `AudioAccessoryKit` (iOS 26.4, solo UE) permite el cambio automático, pero lo integra **el fabricante de los
-  cascos**, no una app como Nexo [V].
+  cascos**, no una app como NexoDrop [V].
 - Límite físico: si el iPhone tiene cogidos unos cascos sin multipunto, nadie puede quitárselos. Con multipunto suele
   bastar con conectar desde el otro lado [C].
 

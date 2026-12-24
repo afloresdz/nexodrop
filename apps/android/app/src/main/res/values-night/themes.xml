@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="fondo">#0C0C0E</color>
+    <color name="fondo">#101013</color>
+    <color name="marca_texto">#F6F6FA</color>
     <bool name="claro">false</bool>
 </resources>

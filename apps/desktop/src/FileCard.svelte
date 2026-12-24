@@ -17,7 +17,7 @@
       case "done": return t.files > 1 ? `${t.files} archivos, ${bytes(t.size)}` : bytes(t.size);
       case "declined": return "Rechazado";
       case "cancelled": return "Cancelado";
-      case "failed": return t.error ? `No se completó: ${t.error}` : "No se completó";
+      case "failed": return t.error ? t.error.charAt(0).toUpperCase() + t.error.slice(1) : "No se completó";
     }
   });
 </script>
@@ -28,7 +28,7 @@
     {#if t.state === "active"}<span class="big num">{percent(t)}<small> %</small></span>{/if}
   </span>
   <strong class="cut">{t.title}{more}</strong>
-  <span class={["detail cut num", { bad: t.state === "failed" }]} title={t.error ?? undefined}>{detail}</span>
+  <span class={["detail num", t.state === "failed" ? "bad" : "cut"]} title={t.error ?? undefined}>{detail}</span>
   {#if going}
     <span class="bar" role="progressbar" aria-valuenow={percent(t)} aria-valuemin="0" aria-valuemax="100" aria-label={t.title}><i class={{ wait: t.state === "waiting" }} style="width:{t.state === 'waiting' ? 30 : percent(t)}%"></i></span>
   {/if}
@@ -56,20 +56,21 @@
   .icon.off { opacity: .45; }
   .big { font-size: 34px; line-height: 50px; font-weight: 640; letter-spacing: -.04em; }
   .big small { font-size: 17px; font-weight: 600; letter-spacing: 0; color: var(--soft); }
-  strong { flex: none; font-size: 15px; font-weight: 620; letter-spacing: -.01em; }
-  .detail { flex: none; color: var(--soft); font-size: 13px; }
-  .detail.bad { color: var(--bad); }
-  .bar { flex: none; height: 5px; margin-top: 9px; border-radius: 9px; background: var(--fill2); overflow: hidden; }
-  .bar i { display: block; height: 100%; border-radius: 9px; background: var(--c); transition: width .2s linear; }
+  strong { flex: none; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+  .detail { flex: none; color: var(--soft); font-size: 14px; }
+  .detail.bad { color: var(--bad); line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .bar { flex: none; height: 6px; margin-top: 9px; border-radius: 9px; background: var(--track); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 9px; background: var(--go); transition: width .2s linear; }
   .bar .wait { animation: seek 1.3s ease-in-out infinite alternate; }
   @keyframes seek { to { translate: 233% 0; } }
-  .foot { flex: none; position: relative; height: 40px; margin: 0 -16px; font-size: 12.5px; color: var(--soft); }
+  .foot { flex: none; position: relative; height: 40px; margin: 0 -16px; font-size: 14px; color: var(--soft); }
   .line { position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; padding: 0 16px 2px; transition: opacity .2s, translate .3s var(--out); }
   time { margin-left: auto; white-space: nowrap; }
-  .act { gap: 6px; font-weight: 600; color: var(--accent); opacity: 0; translate: 0 6px; }
+  .act { gap: 6px; font-weight: 600; color: var(--tint); opacity: 0; translate: 0 6px; }
   .open:hover .act, .open:focus-visible .act { opacity: 1; translate: 0 0; }
   .open:hover .rest, .open:focus-visible .rest { opacity: 0; translate: 0 -6px; }
   .stop { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--fill); color: var(--soft); }
   .stop:hover { background: var(--fill2); color: var(--ink); }
   @media (pointer: coarse) { .stop { width: 38px; height: 38px; top: 8px; right: 8px; } }
+  @media (max-width: 700px) { .foot { font-size: 13px; } .line { gap: 6px; padding-inline: 12px; } }
 </style>

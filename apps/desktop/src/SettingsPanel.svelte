@@ -2,7 +2,9 @@
   import { bridge } from "./lib/bridge";
   import { devices, drawing, fit } from "./lib/art";
   import type { Me } from "./lib/types";
+  import { version } from "../package.json";
   import Icon from "./Icon.svelte";
+  import Logo from "./Logo.svelte";
   import Mini from "./Mini.svelte";
   import Panel from "./Panel.svelte";
   import Switch from "./Switch.svelte";
@@ -29,13 +31,18 @@
     <span>Guardar lo recibido en<strong class="cut" title={me.downloads}>{me.downloads}</strong></span>
     <Icon name="caret-right" size={13} />
   </button>
+  <section aria-label="Acerca de NexoDrop">
+    <Logo />
+    <span class="soft num">Versión {version}</span>
+  </section>
 </Panel>
 
 <style>
-  label { display: grid; gap: 7px; font-size: 13px; color: var(--soft); flex: none; }
-  .field { font-size: 15px; color: var(--ink); }
+  label { display: grid; gap: 7px; font-size: 14px; color: var(--soft); flex: none; }
+  section { --logo: 22px; flex: none; display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding: 0 8px; }
+  .field { font-size: 16px; color: var(--ink); }
   .dir { display: grid !important; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 11px 14px; text-align: left; }
   .dir:hover { background: var(--fill2) !important; }
-  .dir span { display: grid; font-size: 13px; color: var(--soft); }
-  strong { font-size: 14px; font-weight: 540; color: var(--ink); }
+  .dir span { display: grid; font-size: 14px; color: var(--soft); }
+  strong { font-size: 14px; font-weight: 600; color: var(--ink); }
 </style>

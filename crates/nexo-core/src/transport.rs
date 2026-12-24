@@ -142,7 +142,10 @@ impl Transport {
                 tokio::time::timeout(DIAL_TIMEOUT, connecting)
                     .await
                     .map_err(|_| Error::Timeout)?
-                    .map_err(Error::from)
+                    .map_err(|e| {
+                        tracing::debug!("sin conexión con {addr}: {e}");
+                        Error::Unreachable
+                    })
             });
         }
         let mut last = Error::Unreachable;

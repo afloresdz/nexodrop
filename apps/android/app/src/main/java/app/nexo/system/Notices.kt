@@ -30,13 +30,14 @@ class Notices(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)
     private var lastStatus = ""
     private val asked = mutableSetOf<Int>()
+    private var sending = emptySet<Long>()
 
     fun status(s: Snapshot?): Notification {
         val near = s?.devices.orEmpty().filter { it.trusted && it.online }
         val title = when {
-            s == null -> "Nexo"
+            s == null -> "NexoDrop"
             s.devices.none { it.trusted } -> "Añade tu primer equipo"
-            near.isEmpty() -> "Ningún equipo cerca"
+            near.isEmpty() -> "Sin equipos cerca"
             near.size == 1 -> "Conectado con ${near[0].name}"
             else -> "Conectado con ${near.size} equipos"
         }
@@ -44,6 +45,7 @@ class Notices(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_MIN).setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(open()).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
         if (near.size > 1) b.setContentText(near.joinToString { it.name })
+        else if (near.isEmpty() && s != null) b.setContentText("Abre NexoDrop en el otro equipo.")
         if (near.isNotEmpty() && s?.me?.clipboard == true) {
             b.addAction(R.drawable.ic_copy, "Enviar lo copiado", activity(ClipActivity::class.java, 1))
         }
@@ -56,6 +58,9 @@ class Notices(private val context: Context) {
         if (now != lastStatus) { lastStatus = now; post(STATUS, status(s)) }
 
         val live = s.transfers.filter { it.live && !(it.state == TransferState.waiting && !it.outgoing) }
+        // Lo enviado desde otra app: al acabar, la persona ya no está mirando esta.
+        s.transfers.filter { it.id in sending && !it.live }.forEach { if (!App.visible) ended(it) }
+        sending = live.filter { it.outgoing }.map { it.id }.toSet()
         if (live.isEmpty()) manager.cancel(TRANSFER) else post(TRANSFER, progress(live))
 
         val wanted = if (App.visible) emptyList() else s.prompts
@@ -85,9 +90,22 @@ class Notices(private val context: Context) {
             .setContentTitle(if (t.outgoing) "$what a ${t.deviceName}" else "$what de ${t.deviceName}")
             .setContentText(if (waiting) "Esperando respuesta" else listOf("$percent %", remaining(t)).filter(String::isNotEmpty).joinToString(", quedan "))
             .setShortCriticalText("$percent %").setRequestPromotedOngoing(true)
-            .setStyle(NotificationCompat.ProgressStyle().setProgress(percent).setProgressIndeterminate(waiting))
+            .setStyle(NotificationCompat.ProgressStyle().addProgressSegment(NotificationCompat.ProgressStyle.Segment(100).setColor(PROGRESS)).setProgress(percent).setProgressIndeterminate(waiting))
         if (live.size == 1) b.addAction(R.drawable.ic_x, "Cancelar", answer(AnswerReceiver.CANCEL, t.id))
         return b.build()
+    }
+
+    private fun ended(t: Transfer) {
+        val what = if (t.files > 1) "${t.files} archivos" else t.title
+        val (title, text) = when (t.state) {
+            TransferState.done -> "Envío completado" to if (t.files > 1) "$what llegaron a ${t.deviceName}." else "$what llegó a ${t.deviceName}."
+            TransferState.declined -> "${t.deviceName} no lo ha aceptado" to what
+            TransferState.failed -> "No se completó el envío" to "$what a ${t.deviceName}: ${t.error ?: "vuelve a intentarlo"}."
+            else -> return
+        }
+        val b = base(TRANSFER_CHANNEL).setContentTitle(title).setText(text).setAutoCancel(true).setContentIntent(open())
+        if (t.state == TransferState.done) b.setTimeoutAfter(8000)
+        post(2_000_000 + (t.id % 1_000_000).toInt(), b.build())
     }
 
     /** Una línea plegado y entero al abrirlo. */
@@ -135,7 +153,7 @@ class Notices(private val context: Context) {
     }
 
     private fun base(channel: String) = NotificationCompat.Builder(context, channel)
-        .setSmallIcon(R.drawable.ic_nexo).setColor(0xFF1F5BFF.toInt())
+        .setSmallIcon(R.drawable.ic_nexo).setColor(ACTION)
 
     private fun open() = activity(MainActivity::class.java, 0)
     private fun activity(target: Class<*>, code: Int) =
@@ -153,6 +171,9 @@ class Notices(private val context: Context) {
         const val STATUS = 1
         private const val TRANSFER = 2
         private const val HEADSET = 3
+        /** Los de la marca: azul para tocar, naranja para lo que está en camino. */
+        private const val ACTION = 0xFF2459F5.toInt()
+        private const val PROGRESS = 0xFFFF6024.toInt()
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         private const val STATUS_CHANNEL = "estado"
         private const val TRANSFER_CHANNEL = "envios"
@@ -164,8 +185,8 @@ class Notices(private val context: Context) {
             fun channel(id: String, name: String, level: Int, note: String) =
                 NotificationChannel(id, name, level).apply { description = note; setShowBadge(level >= NotificationManager.IMPORTANCE_DEFAULT) }
             context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
-                channel(STATUS_CHANNEL, "Conexión", NotificationManager.IMPORTANCE_MIN, "El aviso fijo que mantiene Nexo disponible con la app cerrada"),
-                channel(TRANSFER_CHANNEL, "Envíos en curso", NotificationManager.IMPORTANCE_LOW, "Cuánto falta"),
+                channel(STATUS_CHANNEL, "Conexión", NotificationManager.IMPORTANCE_MIN, "El aviso fijo que mantiene NexoDrop disponible con la app cerrada"),
+                channel(TRANSFER_CHANNEL, "Envíos", NotificationManager.IMPORTANCE_LOW, "Cuánto falta y si han llegado"),
                 channel(QUESTION_CHANNEL, "Peticiones", NotificationManager.IMPORTANCE_HIGH, "Alguien quiere emparejarse, enviarte algo o abrir un enlace aquí"),
                 channel(RECEIVED_CHANNEL, "Archivos recibidos", NotificationManager.IMPORTANCE_DEFAULT, "Para abrirlos con un toque"),
                 channel(HEADSET_CHANNEL, "Cascos", NotificationManager.IMPORTANCE_LOW, "Cuando se van a otro equipo"),

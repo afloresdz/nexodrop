@@ -54,8 +54,8 @@
   .held { cursor: grabbing; z-index: 10; pointer-events: none; }
   .held .body { scale: .82; rotate: -8deg; translate: 0 -18px; }
   .cap { position: absolute; top: 100%; left: 50%; translate: -50% 0; width: calc(100% + 40px); margin-top: 18px; display: grid; justify-items: center; line-height: 1.35; transition: opacity .2s; }
-  .cap strong { max-width: 100%; font-size: 15px; font-weight: 610; letter-spacing: -.01em; }
-  .sub { max-width: 100%; color: var(--soft); font-size: 13px; }
+  .cap strong { max-width: 100%; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+  .sub { max-width: 100%; color: var(--soft); font-size: 14px; }
   .held .cap { opacity: 0; }
   .idle .body { opacity: .45; }
   .moving .body { animation: float .7s ease-in-out infinite alternate; }

@@ -1,8 +1,10 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:translateX="54.0" android:translateY="54.0" android:rotation="-38" android:scaleX="7.4" android:scaleY="7.4">
-        <group android:translateX="-1.42"><path android:fillType="evenOdd" android:fillColor="#FFFFFFFF" android:pathData="M-1,-1.46 L1,-1.46 A1.46,1.46 0 0 1 1,1.46 L-1,1.46 A1.46,1.46 0 0 1 -1,-1.46 Z M-1,-0.7400000000000001 L1,-0.7400000000000001 A0.7400000000000001,0.7400000000000001 0 0 1 1,0.7400000000000001 L-1,0.7400000000000001 A0.7400000000000001,0.7400000000000001 0 0 1 -1,-0.7400000000000001 Z" /></group>
-        <group android:translateX="1.42">
-            <path android:fillType="evenOdd" android:fillColor="#FFFFFFFF" android:pathData="M-1,-1.46 L1,-1.46 A1.46,1.46 0 0 1 1,1.46 L-1,1.46 A1.46,1.46 0 0 1 -1,-1.46 Z M-1,-0.7400000000000001 L1,-0.7400000000000001 A0.7400000000000001,0.7400000000000001 0 0 1 1,0.7400000000000001 L-1,0.7400000000000001 A0.7400000000000001,0.7400000000000001 0 0 1 -1,-0.7400000000000001 Z" />
+<!-- Generado por art/marca/generar.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.48" android:scaleY="0.48" android:translateX="30" android:translateY="30">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M15 1Q12 -1 10 4L1 30Q0 33 0 38V91Q0 100 9 100H29Q38 100 38 91V50L62 74V50Z" />
+        <group android:rotation="180" android:pivotX="50" android:pivotY="50">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M15 1Q12 -1 10 4L1 30Q0 33 0 38V91Q0 100 9 100H29Q38 100 38 91V50L62 74V50Z" />
         </group>
     </group>
 </vector>

@@ -48,10 +48,10 @@ impl Phone for Fake {
 fn phone(name: &str, model: &str) -> (Engine, Arc<Fake>, tempfile::TempDir) {
     let (dir, fake) = (tempfile::tempdir().unwrap(), Arc::new(Fake::default()));
     let config = json!({
-        "dataDir": dir.path().join("datos"), "downloads": dir.path().join("Nexo"),
+        "dataDir": dir.path().join("datos"), "downloads": dir.path().join("NexoDrop"),
         "name": name, "model": model, "tablet": false, "discovery": false,
     });
-    std::fs::create_dir_all(dir.path().join("Nexo")).unwrap();
+    std::fs::create_dir_all(dir.path().join("NexoDrop")).unwrap();
     (Engine::start(serde_json::from_value(config).unwrap(), fake.clone()).unwrap(), fake, dir)
 }
 

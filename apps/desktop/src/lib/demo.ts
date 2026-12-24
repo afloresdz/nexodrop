@@ -9,7 +9,7 @@ export function demoBridge(): Bridge {
   const s: Snapshot = {
     me: {
       id: "a1mac", name: "MacBook Pro", platform: "macos", form: "laptop", look: "macbook-pro", customLook: false, battery: 82, charging: false,
-      visibility: "trusted", clipboard: true, followAudio: true, downloads: "~/Descargas/Nexo", port: 47821, hasAudio: true,
+      visibility: "trusted", clipboard: true, followAudio: true, downloads: "~/Descargas", port: 47821, hasAudio: true,
     },
     devices: [
       { id: "b2pc", name: "Torre", platform: "windows", form: "desktop", look: "torre-pecera", customLook: false, battery: null, charging: false, trusted: true, online: true, prefs },
@@ -29,9 +29,10 @@ export function demoBridge(): Bridge {
     ],
     prompts: [],
   };
-  // Escenas sueltas para diseñar y revisar: #vacio, #pide, #sin-conexion.
+  // Escenas sueltas para diseñar y revisar: #vacio, #pide, #perdida, #sin-conexion.
   if (location.hash === "#vacio") Object.assign(s, { devices: [], headsets: [], clips: [], transfers: [] });
   if (location.hash === "#sin-conexion") s.devices.forEach((d, i) => (d.online = i === 0));
+  if (location.hash === "#perdida") Object.assign(s.transfers[0]!, { state: "failed", error: "conexión perdida. Acerca los equipos y vuelve a intentarlo" });
   if (location.hash === "#pide") s.prompts.push({
     id: 90, device: "g8win", deviceName: "Portátil de Lucía", platform: "windows", form: "laptop", look: "", trusted: false,
     kind: { type: "files", title: "Presupuesto reforma.pdf", files: 3, size: 1.86e7 },
