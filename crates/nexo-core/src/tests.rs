@@ -489,14 +489,20 @@ async fn headphones_go_back_if_the_move_fails() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn each_device_is_drawn_as_what_it_is_until_someone_changes_it() {
-    let a = peer_on("Torre", "LENOVO ThinkPad X1 Carbon Gen 11 21HMCTO1WW", None, false).await;
-    let b = peer_on("Portátil", "Dell Inc. XPS XPS 13 9310", None, false).await;
+    // El modelo se interpreta según el sistema en el que corre la prueba.
+    let [(model_a, look_a), (model_b, look_b)] = if cfg!(target_os = "macos") {
+        [("MacBook Air (13-inch, M4, 2025)", "macbook-air"), ("Mac mini (2024)", "mac-mini")]
+    } else {
+        [("LENOVO ThinkPad X1 Carbon Gen 11 21HMCTO1WW", "thinkpad"), ("Dell Inc. XPS XPS 13 9310", "dell-xps")]
+    };
+    let a = peer_on("Torre", model_a, None, false).await;
+    let b = peer_on("Portátil", model_b, None, false).await;
     pair(&a, &b).await;
     let seen = |by: &Peer, who: &Peer| {
         let id = who.nexo.id();
         by.nexo.snapshot().devices.iter().find(|d| d.id == id).map(|d| (d.look.clone(), d.custom_look)).unwrap()
     };
-    until("se conocen las familias", || seen(&b, &a).0 == "thinkpad" && seen(&a, &b).0 == "dell-xps").await;
+    until("se conocen las familias", || seen(&b, &a).0 == look_a && seen(&a, &b).0 == look_b).await;
 
     // Lo que elijo para mi equipo lo ven los demás, salvo quien haya elegido otra cosa.
     a.nexo.set_look(a.nexo.id(), Some("torre-madera")).unwrap();
@@ -508,7 +514,7 @@ async fn each_device_is_drawn_as_what_it_is_until_someone_changes_it() {
     b.nexo.set_look(a.nexo.id(), None).unwrap();
     assert_eq!(seen(&b, &a), ("torre-madera".into(), false));
     a.nexo.set_look(a.nexo.id(), None).unwrap();
-    until("vuelve al detectado", || seen(&b, &a).0 == "thinkpad").await;
+    until("vuelve al detectado", || seen(&b, &a).0 == look_a).await;
     assert!(b.nexo.set_look("09".repeat(32).parse().unwrap(), None).is_err());
 }
 

@@ -1,0 +1,24 @@
+name: Pruebas
+
+# A mano y en un solo sistema. Windows y Mac se comportan distinto de Linux en red y nombres de archivo.
+on:
+  workflow_dispatch:
+    inputs:
+      sistema:
+        description: Dónde pasarlas (cada minuto de Mac gasta diez de la cuota; el de Windows, dos)
+        type: choice
+        options: [windows-latest, macos-latest, ubuntu-latest]
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    name: ${{ inputs.sistema }}
+    runs-on: ${{ inputs.sistema }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - run: cargo test --locked -p nexo-core -p nexo-platform

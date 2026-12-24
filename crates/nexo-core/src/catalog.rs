@@ -279,6 +279,8 @@ mod tests {
             ("Mac16,10", Macos, Desktop, "mac-mini"),
             ("iMac21,1", Macos, Desktop, "imac"),
             ("Mac Studio (2025)", Macos, Desktop, "mac-studio"),
+            ("Mac mini (2024)", Macos, Desktop, "mac-mini"),
+            ("MacBook Air (13-inch, M4, 2025)", Macos, Desktop, "macbook-air"),
             ("Mac99,1", Macos, Laptop, "macbook-pro"),
             ("LENOVO ThinkPad X1 Carbon Gen 11 21HMCTO1WW", Windows, Laptop, "thinkpad"),
             ("LENOVO Yoga Pro 7 14ARP8 82Y8", Windows, Laptop, "lenovo-yoga"),

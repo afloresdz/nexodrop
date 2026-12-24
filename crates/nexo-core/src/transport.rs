@@ -15,6 +15,7 @@ use rustls::{
     server::danger::{ClientCertVerified, ClientCertVerifier},
 };
 use serde::{Serialize, de::DeserializeOwned};
+use socket2::{Domain, Protocol, Socket, Type};
 
 use crate::{
     error::{Error, Result},
@@ -120,12 +121,8 @@ impl Transport {
         server.transport_config(Arc::new(transport_config()));
         server.max_incoming(64);
 
-        // Doble pila si el sistema tiene IPv6; si no, solo IPv4.
-        let endpoint = Endpoint::server(server.clone(), (Ipv6Addr::UNSPECIFIED, port).into())
-            .or_else(|_| {
-                let socket = UdpSocket::bind(("0.0.0.0", port))?;
-                Endpoint::new(Default::default(), Some(server), socket, Arc::new(quinn::TokioRuntime))
-            })?;
+        let socket = dual_stack(port).or_else(|_| UdpSocket::bind(("0.0.0.0", port)))?;
+        let endpoint = Endpoint::new(Default::default(), Some(server), socket, Arc::new(quinn::TokioRuntime))?;
         Ok(Self { endpoint, identity, provider })
     }
 
@@ -182,6 +179,15 @@ impl Transport {
         config.transport_config(Arc::new(transport_config()));
         Ok(config)
     }
+}
+
+/// Un solo socket para IPv6 e IPv4. Windows lo abre solo para IPv6 si no se le pide lo contrario, y casi todas
+/// las redes de casa son IPv4. Falla si el sistema no tiene IPv6.
+fn dual_stack(port: u16) -> std::io::Result<UdpSocket> {
+    let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP))?;
+    socket.set_only_v6(false)?;
+    socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)).into())?;
+    Ok(socket.into())
 }
 
 /// Un socket de doble pila solo acepta destinos IPv4 en forma `::ffff:a.b.c.d`.
