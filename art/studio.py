@@ -144,15 +144,33 @@ def light(at, target, size, power, color=(1, 1, 1), shadow=False):
     o.rotation_euler = (Vector(target) - Vector(at)).to_track_quat("-Z", "Y").to_euler()
 
 
-def studio(size, height):
-    """Luz principal arriba a la izquierda, contraluces a los lados y suelo que solo recoge sombra."""
+def studio(size, height, back=None):
+    """Luz principal arriba a la izquierda, contraluces a los lados y suelo que solo recoge sombra.
+    `back` es lo que se levanta detrás, como la tapa de un portátil: su sombra asomaría a los lados como una mancha
+    suelta, así que no la da, y el suelo recibe una luz propia, cenital, que deja la sombra pegada a la base."""
     k = size * size
     light((-size*.55, -size*.75, size*2.1), (0, 0, height*.3), (size*1.7, size*1.7), 34*k, shadow=True)
     light((size*1.7, -size*.2, size*.9), (0, 0, height*.5), (size*.35, size*1.6), 11*k, (.98, .99, 1))
     light((-size*1.7, size*.5, size*.8), (0, 0, height*.5), (size*.3, size*1.5), 11*k)
     light((0, size*1.3, size*1.7), (0, 0, height*.3), (size*2, size*.5), 12*k)
     bpy.ops.mesh.primitive_plane_add(size=size*30)
-    bpy.context.object.is_shadow_catcher = True
+    floor = bpy.context.object
+    floor.is_shadow_catcher = True
+    if back:
+        for o in back.children_recursive:
+            o.visible_shadow = o.visible_diffuse = False
+        lamps = [o for o in bpy.data.objects if o.type == "LIGHT"]
+        others = bpy.data.collections.new("sin suelo")
+        others.objects.link(floor)
+        others.collection_objects[0].light_linking.link_state = "EXCLUDE"
+        for o in lamps:
+            o.light_linking.receiver_collection = others
+        only = bpy.data.collections.new("suelo")
+        only.objects.link(floor)
+        # La segunda no da sombra: aclara la primera, que si no sería negra.
+        for power, casts in ((30*k, True), (16*k, False)):
+            light((0, size*.3, size*1.3), (0, 0, 0), (size*1.6, size*1.3), power, shadow=casts)
+            bpy.context.collection.objects[-1].light_linking.receiver_collection = only
 
 
 def shoot(name, width, height, pitch, margin, res, screen=None, below=.12, lens=95, aim=None, scale=10., x=0.):
@@ -187,6 +205,20 @@ def shoot(name, width, height, pitch, margin, res, screen=None, below=.12, lens=
     return info
 
 
+def specks(alpha):
+    """Lo que no está unido a ninguna pieza de más de unos píxeles."""
+    mask = np.asarray(alpha) > 60
+    whole = Image.fromarray(mask).convert("L")
+    grown = whole.filter(ImageFilter.MinFilter(5))
+    count = 0
+    while True:
+        # Desde lo macizo se crece sin salirse de lo que hay, hasta que ya no cambia nada.
+        grown = Image.fromarray(np.asarray(grown.filter(ImageFilter.MaxFilter(3))) & np.asarray(whole))
+        now = np.count_nonzero(np.asarray(grown))
+        if now == count: return mask & (np.asarray(grown) == 0)
+        count = now
+
+
 def feather(path, edge=.11):
     """La sombra se apaga antes de llegar al borde: así no se ve dónde acaba la imagen."""
     im = Image.open(path).convert("RGBA")
@@ -195,7 +227,7 @@ def feather(path, edge=.11):
     # Motas sueltas en la sombra: fuera.
     alpha = im.getchannel("A")
     calm = np.asarray(alpha.filter(ImageFilter.MedianFilter(7))).astype(np.float32)
-    crowd = np.asarray(alpha.point(lambda v: 255 if v > 60 else 0).filter(ImageFilter.BoxBlur(4))).astype(np.float32)
+    loose = specks(alpha)
     # Los plásticos transparentes salen con grano: se alisa el color según su opacidad, sin tocar lo macizo.
     even = alpha.filter(ImageFilter.MedianFilter(5))
     clean = (np.asarray(even) > 24) & (np.asarray(even.filter(ImageFilter.MaxFilter(5))) < 225)
@@ -208,7 +240,7 @@ def feather(path, edge=.11):
     for i in range(3):
         a[..., i] = np.where(clean, soft(a[..., i] * part) / thick, a[..., i])
     a[..., 3] = np.where(clean, np.asarray(even.filter(ImageFilter.GaussianBlur(.6))).astype(np.float32), a[..., 3])
-    a[..., 3] = np.where((a[..., 3] < 60) | (crowd < 24), np.minimum(a[..., 3], calm), a[..., 3])
+    a[..., 3] = np.where((a[..., 3] < 60) | loose, np.minimum(a[..., 3], calm), a[..., 3])
     ramp = lambda n, m: np.clip(np.minimum(np.arange(n) + .5, n - np.arange(n) - .5) / m, 0, 1)
     k = ramp(w, w * edge)[None, :] * np.maximum(ramp(h, w * edge)[:, None], (np.arange(h) < h / 2)[:, None])
     k = k * k * (3 - 2 * k)
@@ -231,6 +263,11 @@ def rgb(h):
 
 def alu(color, rough=.3):
     return mat("alu", rgb(color), rough, 1.)
+
+
+def anodized(color):
+    """Aluminio mate de portátil. Con el metal pulido, la carcasa solo refleja la pantalla y se queda negra a los lados."""
+    return mat("anodizado", tuple(.63 * v for v in rgb(color)), .55, .55, Specular_IOR_Level=.35)
 
 
 def matte(color, rough=.55, **kw):

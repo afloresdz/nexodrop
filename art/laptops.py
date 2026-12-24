@@ -103,15 +103,19 @@ def laptop(name, w=31.3, dp=21.8, t=.75, r=1., shell="#dfe0e3", lid=None, deck=N
     if dim: expose(dim)
     paint = (lambda c: matte(c, .5)) if matte_shell else alu
     body = paint(shell) if isinstance(shell, str) else shell
-    deck = body if deck is None else (paint(deck) if isinstance(deck, str) else deck)
+    # El canto va pulido; la cara del teclado, mate.
+    own, chamfer = deck is not None, min(.24, t*.36)
+    if own: deck = paint(deck) if isinstance(deck, str) else deck
+    else: deck = body if matte_shell or not isinstance(shell, str) else anodized(shell)
     glass_m = black() if glass is None else glass
     sw = w - bezel[0]*2
     # Base tumbada: la placa se gira para mirar hacia arriba.
     base = empty((0, 0, t/2 + .14), (-math.pi/2, 0, 0))
-    slab(w, dp, t, r, min(.24, t*.36), body, parent=base, seg=8)
+    slab(w, dp, t, r, chamfer, body, parent=base, seg=8)
     top = -t/2
     if deck is not body:
-        slab(w - .5, dp - .5, .06, max(r - .25, .1), .02, deck, (0, top + .01, 0), parent=base)
+        rim = .5 if own else chamfer*2 - .06
+        slab(w - rim, dp - rim, .06, max(r - rim/2, .1), .02, deck, (0, top + .01, 0), parent=base)
         top -= .02
     if edge:
         slab(w + .05, dp + .05, .12, r, .03, alu(edge, .22), (0, top + .16, 0), parent=base, seg=3)
@@ -125,7 +129,7 @@ def laptop(name, w=31.3, dp=21.8, t=.75, r=1., shell="#dfe0e3", lid=None, deck=N
     ph = min(ph, low + dp/2 - .9)
     if pw:
         slab(pw, ph, .05, .4, .02, pad_mat or deck, (pad_x, top + .018, pz), parent=base)
-        slab(pw + .1, ph + .1, .03, .44, .01, matte("#33343a") if deck is body else matte("#000000"), (pad_x, top + .012, pz), parent=base)
+        slab(pw + .1, ph + .1, .03, .44, .01, matte("#000000") if own else matte("#33343a"), (pad_x, top + .012, pz), parent=base)
     if stick:
         red = matte("#d8101c", .45)
         u = kw / 15
@@ -175,7 +179,7 @@ def laptop(name, w=31.3, dp=21.8, t=.75, r=1., shell="#dfe0e3", lid=None, deck=N
         cyl(.3, w - 5, matte("#0b0b0c"), (0, dp/2 - .2, t - .1), (0, math.pi/2, 0))
     elif hinge == "wide":
         cyl(.52, w*.72, body, (0, dp/2 - .3, t + .02), (0, math.pi/2, 0), bevel=.06)
-    studio(34, lh)
+    studio(34, lh, back=top_lid)
     tall = lh * math.cos(math.radians(tilt - pitch)) + dp * math.sin(math.radians(pitch)) + .6
     return shoot(name, w * 1.05, tall, pitch, .11, 1400, hole, below=.12, lens=130, aim=(0, 0, lh * .5 - dp * .075), scale=10.4)
 
