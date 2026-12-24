@@ -1,6 +1,6 @@
 # Nexo (nombre provisional)
 
-Archivos, portapapeles y cascos compartidos entre Mac, Windows y, más adelante, Android e iPhone. Sin cuentas ni nube.
+Archivos, portapapeles y cascos compartidos entre Mac, Windows, Android y, más adelante, iPhone. Sin cuentas ni nube.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/oscuro.webp">
@@ -30,22 +30,35 @@ cd apps/desktop
 npm run tauri build
 ```
 
-Para Mac y Windows a la vez: en GitHub, Actions → Instaladores → Run workflow. No van firmados por un desarrollador
+Para Mac, Windows y Android a la vez: en GitHub, Actions → Instaladores → Run workflow. No van firmados por un desarrollador
 registrado, así que la primera vez hay que autorizarlos: en el Mac, en Ajustes del Sistema → Privacidad y seguridad; en
-Windows, «Más información» → «Ejecutar de todas formas».
+Windows, «Más información» → «Ejecutar de todas formas»; en Android, permitir «Instalar apps desconocidas» a la app con la
+que abras el APK.
 
 Solo la interfaz, con equipos simulados: `npm run dev` y abre http://localhost:5199.
+
+### Android
+
+Android 11 o posterior. Para compilarla hacen falta JDK 17+, el SDK 36, el NDK 30.0.16248370 y
+`rustup target add aarch64-linux-android`. Gradle compila también el motor:
+
+```bash
+cd apps/android
+./gradlew :app:assembleRelease
+```
+
+El APK queda en `app/build/outputs/apk/release`. Para un emulador de PC, añade `-Pabis=x86_64`.
+
+`pruebas.keystore` es una clave pública, solo para que cada versión se instale encima de la anterior. Para Google Play hará
+falta otra que no esté en el repositorio.
 
 ## Probar
 
 ```bash
-cargo test -p nexo-core -p nexo-platform
+cargo test -p nexo-core -p nexo-platform -p nexo-mobile
 ```
 
-Para Android, con el NDK instalado (`$NDK/toolchains/llvm/prebuilt/<sistema>/bin` en el `PATH`):
-
-```bash
-CC_aarch64_linux_android=aarch64-linux-android28-clang AR_aarch64_linux_android=llvm-ar CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=aarch64-linux-android28-clang cargo build -p nexo-core --target aarch64-linux-android
-```
+Contra la app de Android en un emulador, `cargo run -p nexo-cli -- --puerto 47901` hace de ordenador. El emulador no ve los
+anuncios de la red: en Añadir → escribir la dirección, `10.0.2.2:47901`.
 
 Dos instancias en la misma máquina, con datos separados: arranca la app con `NEXO_DATOS=/ruta/a NEXO_NOMBRE=Ana`.

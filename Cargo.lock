@@ -2675,6 +2675,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexo-mobile"
+version = "0.1.0"
+dependencies = [
+ "jni",
+ "nexo-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "nexo-platform"
 version = "0.1.0"
 dependencies = [

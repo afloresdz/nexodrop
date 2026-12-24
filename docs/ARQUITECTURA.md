@@ -3,14 +3,16 @@
 ```
 apps/desktop/src          Interfaz (Svelte). Dibuja un Snapshot y manda órdenes.
 apps/desktop/src-tauri    Ventana, bandeja, notificaciones, puente.
+apps/android              App de Android (Kotlin y Compose): interfaz, servicio, Compartir y ajuste rápido.
 crates/nexo-core          El motor. No conoce ningún sistema operativo.
 crates/nexo-platform      Portapapeles, cascos y batería de macOS, Windows y Linux.
+crates/nexo-mobile        El motor visto desde el móvil: funciones JNI que hablan en JSON.
 crates/nexo-cli           Consola para probar entre equipos.
 art/                      Modelos 3D de los equipos, los fondos y el icono.
 ```
 
 El motor recibe un `Host` (portapapeles, cascos, batería) y ofrece dos cosas: `snapshot()`, el estado entero, y métodos
-para actuar. Un cliente de Android o iPhone implementa ese `Host` en Kotlin o Swift y reutiliza todo lo demás.
+para actuar. La app de Android implementa ese `Host` en Kotlin y reutiliza todo lo demás; la de iPhone hará lo mismo en Swift.
 
 ## Protocolo
 
@@ -27,7 +29,9 @@ para actuar. Un cliente de Android o iPhone implementa ese `Host` en Kotlin o Sw
    que llegue tarde.
 6. **Archivos.** Oferta → aceptación con los bytes que ya se tienen → hasta cuatro archivos en paralelo → BLAKE3 de cada
    uno. Se escriben en `.nexo-partial` y solo aparecen con su nombre cuando están completos y verificados.
-7. **Portapapeles.** Reloj de Lamport para copias simultáneas. Tras escribir se relee lo escrito para no reenviarlo.
+7. **Portapapeles.** Reloj de Lamport que arranca en la hora del equipo. Solo desempata copias hechas con menos de cinco
+   segundos de diferencia: fuera de eso vale la última en llegar, aunque un equipo tenga mal la hora. Tras escribir se relee
+   lo escrito para no reenviarlo.
 8. **Cascos.** Pedir a quien los tiene que los suelte → conectar con reintentos → si falla, devolverlos. Nunca durante una
    llamada; el cambio automático tampoco si allí suena algo.
 
@@ -42,6 +46,19 @@ para actuar. Un cliente de Android o iPhone implementa ese `Host` en Kotlin o Sw
 
 Los nombres de archivo recibidos se limpian (rutas, nombres reservados de Windows, caracteres que ocultan la extensión) y
 nunca se sobrescribe nada. Los enlaces solo pueden ser `http` o `https`.
+
+## Android
+
+- `NexoService` es un servicio en primer plano de tipo `connectedDevice`. Mantiene el motor con la app cerrada, vuelve solo si
+  Android cierra el proceso y arranca al encender el móvil. La notificación fija es obligatoria; va en silencio.
+- Escuchar los anuncios de la red gasta batería, así que solo se hace con la pantalla encendida. Los equipos conocidos se
+  reencuentran por su última dirección.
+- Android solo deja leer el portapapeles a la app que tiene el foco. El ajuste rápido y la notificación abren `ClipActivity`,
+  una ventana invisible que lo toma, manda lo copiado y se cierra. En el menú del texto seleccionado no hace falta ni copiar.
+- Lo que se comparte desde otra app llega como contenido prestado, sin ruta: el motor lo lee del descriptor abierto
+  (`send_shared`), sin copiarlo antes.
+- Lo recibido va a `Download/Nexo`, sin pedir permiso de almacenamiento.
+- Los cascos usan por reflexión métodos que no son API pública. Si el fabricante los quita, la app lo dice y sigue sin ellos.
 
 ## Imágenes de la interfaz
 

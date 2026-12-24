@@ -47,3 +47,22 @@ jobs:
           if-no-files-found: error
       # Al final: si una prueba falla se ve en rojo, pero el instalador ya está subido.
       - run: cargo test --locked -p nexo-core -p nexo-platform
+
+  android:
+    name: Nexo-Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - run: rustup target add aarch64-linux-android
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;30.0.16248370" > /dev/null
+      - run: ./gradlew --no-daemon :app:assembleRelease
+        working-directory: apps/android
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Nexo-Android
+          path: apps/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - run: cargo test --locked -p nexo-core -p nexo-mobile

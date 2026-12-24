@@ -1,10 +1,13 @@
-"""Icono de Nexo: dos eslabones entrelazados sobre una placa. Uso: python icon.py <salida.png> [muestras]"""
+"""Icono de Nexo: dos eslabones entrelazados sobre una placa. Uso: python icon.py <salida.png> [muestras] [android]
+
+Android recorta el icono con la forma que elija cada marca: ahí la placa llena la imagen y los eslabones van más al centro."""
 import math, sys
 import bpy
 import bmesh
 from mathutils import Vector
 
 OUT, SAMPLES = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 64
+FULL = "android" in sys.argv
 bpy.ops.wm.read_factory_settings(use_empty=True)
 s = bpy.context.scene
 s.render.engine = "CYCLES"
@@ -62,7 +65,7 @@ def link(cx, tilt, m, L=.98, R=1.08, tube=.5):
 
 
 lin = lambda h: [((int(h[i:i+2], 16)/255 + .055) / 1.055) ** 2.4 for i in (1, 3, 5)]
-plate(4.1, .5, mat(lin("#ffffff"), lin("#d9dce6"), .35, .3))
+plate(9 if FULL else 4.1, .5, mat(lin("#ffffff"), lin("#d9dce6"), .35, .3))
 link(-1.34, .5, mat(lin("#4d86ff"), lin("#1238e0"), .22, 1))
 link(1.34, -.5, mat(lin("#ff8a4a"), lin("#f0340f"), .22, 1))
 
@@ -74,7 +77,7 @@ def light(at, size, power, color=(1, 1, 1)):
 
 
 light((-4, 7, 9), 4, 900); light((6, -3, 7), 5, 160, (.9, .94, 1))
-c = bpy.data.cameras.new("c"); c.type, c.ortho_scale = "ORTHO", 10.2
+c = bpy.data.cameras.new("c"); c.type, c.ortho_scale = "ORTHO", 13 if FULL else 10.2
 o = bpy.data.objects.new("c", c); bpy.context.collection.objects.link(o); o.location = (0, 0, 20); s.camera = o
 s.render.filepath = OUT
 bpy.ops.render.render(write_still=True)

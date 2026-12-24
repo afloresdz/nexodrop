@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Cada equipo emparejado aparece como destino directo en el menú Compartir. -->
+    <share-target android:targetClass="app.nexo.ui.ShareActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="app.nexo.EQUIPO" />
+    </share-target>
+    <shortcut
+        android:shortcutId="copiado"
+        android:enabled="true"
+        android:icon="@drawable/ic_copy"
+        android:shortcutShortLabel="@string/enviar_copiado">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="app.nexo.system.ClipActivity"
+            android:targetPackage="app.nexo.android" />
+    </shortcut>
+</shortcuts>

@@ -186,6 +186,9 @@ impl Transport {
 fn dual_stack(port: u16) -> std::io::Result<UdpSocket> {
     let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP))?;
     socket.set_only_v6(false)?;
+    // Sitio para una ráfaga mientras el procesador duerme. Es una petición: cada sistema pone su tope.
+    let _ = [4, 2, 1].iter().any(|mb| socket.set_recv_buffer_size(mb << 20).is_ok());
+    let _ = socket.set_send_buffer_size(1 << 20);
     socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)).into())?;
     Ok(socket.into())
 }
@@ -207,7 +210,8 @@ fn transport_config() -> TransportConfig {
     // Ventanas holgadas: en LAN el límite debe ser la radio, no el control de flujo.
     t.stream_receive_window(VarInt::from_u32(16 << 20));
     t.receive_window(VarInt::from_u32(32 << 20));
-    t.send_window(32 << 20);
+    // Lo que se deja en cola cuenta ya como enviado: con más, el progreso marcaría 100 % mucho antes de llegar.
+    t.send_window(4 << 20);
     t
 }
 

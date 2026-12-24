@@ -85,21 +85,27 @@ macOS e iOS tienen un permiso similar [C]. Hay que explicarlo en el primer arran
 |---|---|---|
 | Un motor en Rust para todo: red, cifrado, archivos, portapapeles y cascos | Una sola implementación del protocolo y de la seguridad | Las APIs de cada sistema se escriben una a una |
 | Escritorio con Tauri 2: motor en Rust, interfaz web en la vista del sistema | Una interfaz idéntica en Mac y Windows; al cerrar la ventana se libera y queda solo el motor | La interfaz no es SwiftUI ni WinUI |
-| Móvil con interfaz nativa (SwiftUI y Compose) sobre el mismo motor, con UniFFI | En el móvil la app *es* Compartir, widgets, ajustes rápidos y notificaciones: Swift y Kotlin hacen falta igualmente | Dos interfaces más |
+| Móvil con interfaz nativa (SwiftUI y Compose) sobre el mismo motor | En el móvil la app *es* Compartir, widgets, ajustes rápidos y notificaciones: Swift y Kotlin hacen falta igualmente | Dos interfaces más |
 | Sin cuentas ni servidores | Privacidad, coste cero y cero dependencia | Solo funciona en la misma red. Un relé cifrado puede venir después |
 
 ## Plan
 
 1. **Escritorio (en marcha).** Probar en un Mac y un PC reales: cascos, portapapeles, cortafuegos de Windows, permisos de
    macOS. Terminado cuando se use a diario sin tocar nada.
-2. **Android.** Servicio en primer plano, Compartir, ajuste rápido para copiar, cascos para música. El motor ya compila
-   para Android y pasa sus pruebas en ARM64 emulado; falta la app.
+2. **Android (hecha, falta probarla en móviles reales).** Servicio en primer plano, Compartir, ajuste rápido para copiar,
+   cascos para música. Probada en un emulador de Android 14 contra el motor de escritorio. Sin probar: los cascos, el gasto
+   de batería y las capas de cada fabricante, que a veces cierran las apps en segundo plano.
 3. **iPhone.** Extensión de Compartir, control del Centro de Control, atajos, Wi-Fi Aware.
 4. **Quick Share en el escritorio.** Recibir desde cualquier Android sin instalar nada.
 5. **Más allá de la red local.** Relé cifrado, notificaciones del móvil en el ordenador.
 
 Para distribuir hará falta una cuenta de Apple Developer (firma y notarización) y un certificado de firma en Windows; sin
 ellos ambos sistemas mostrarán avisos de seguridad [C].
+
+En Android, instalar el APK directamente funciona sin registro salvo en Brasil, Indonesia, Singapur y Tailandia, donde desde
+el 30 de septiembre de 2026 Google exige que el desarrollador esté verificado; la ampliación al resto del mundo está
+anunciada para 2027. Sin verificar quedan el «flujo avanzado», con reinicio y un día de espera, y la instalación por cable
+[V].
 
 ## Lo que no he podido comprobar
 
@@ -113,6 +119,8 @@ de la copia de LineageOS para Android 15 y 16. El servicio de Android 17 no lo h
 
 - [Permiso de red local, Android Developers](https://developer.android.com/privacy-and-security/local-network-permission)
 - [Cambios de privacidad en Android 10](https://developer.android.com/about/versions/10/privacy/changes)
+- [Verificación de desarrolladores de Android](https://developer.android.com/developer-verification) y
+  [su calendario](https://android-developers.googleblog.com/2026/06/android-developer-verification.html)
 - [Novedades de Android 17: Handoff](https://developer.android.com/about/versions/17/features)
 - [MacRumors: Quick Share y AirDrop llegan a más móviles (junio de 2026)](https://macrumors.com/2026/06/02/google-airdrop-support-more-android-phones)
 - [MacRumors: ampliación anunciada en febrero de 2026](https://www.macrumors.com/2026/02/11/airdrop-quick-share-interoperability-more-phones/)
