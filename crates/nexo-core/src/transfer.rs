@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     engine::{Event, Nexo, State, now_ms},
     error::{Error, Result},
-    files::{self, Source},
+    files::{self, Local, Shared, Source},
     identity::DeviceId,
     pairing::random_u64,
     protocol::{FileHead, LIMIT_TRUSTED, MAX_FILES, OfferReply, OfferedFile, Request},
@@ -96,10 +96,23 @@ impl Nexo {
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let (id, done, cancel) = self.track(to, true, random_u64(), title, paths.len(), 0, TransferState::Waiting);
+        self.send_sources(to, title, paths.len(), move || files::collect(&paths))
+    }
+
+    /// Como [`Nexo::send`], para contenido que presta otra app.
+    pub fn send_shared(&self, to: DeviceId, shared: Vec<Shared>) -> u64 {
+        let title = shared.first().and_then(|f| f.name.split('/').next()).unwrap_or_default().to_owned();
+        self.send_sources(to, title, shared.len(), move || files::shared(shared))
+    }
+
+    fn send_sources(
+        &self, to: DeviceId, title: String, count: usize,
+        collect: impl FnOnce() -> Result<Vec<Source>> + Send + 'static,
+    ) -> u64 {
+        let (id, done, cancel) = self.track(to, true, random_u64(), title, count, 0, TransferState::Waiting);
         self.spawn(|n| async move {
             let work = async {
-                let sources = tokio::task::spawn_blocking(move || files::collect(&paths))
+                let sources = tokio::task::spawn_blocking(collect)
                     .await
                     .map_err(|e| Error::Net(e.to_string()))??;
                 n.update(id, |t| {
@@ -402,7 +415,12 @@ impl Drop for ResetOnDrop<'_> {
 }
 
 async fn push_file(conn: &Connection, head: FileHead, src: Source, offset: u64, done: &AtomicU64) -> Result<()> {
-    let mut file = File::open(&src.local).await?;
+    let mut file = match src.local {
+        Local::Path(path) => File::open(path).await?,
+        Local::Open(open) => {
+            File::from_std(tokio::task::spawn_blocking(open).await.map_err(|e| Error::Net(e.to_string()))??)
+        }
+    };
     let mut send = conn.open_uni().await?;
     send_msg(&mut send, &head).await?;
     let (mut hash, mut pos, mut buf) = (blake3::Hasher::new(), 0u64, vec![0; CHUNK]);

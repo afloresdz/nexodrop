@@ -1,6 +1,7 @@
 //! Archivos: qué se ofrece al enviar y dónde se guarda al recibir.
 
 use std::{
+    fs::File,
     io::ErrorKind,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -14,8 +15,35 @@ use crate::{
 };
 
 pub(crate) struct Source {
-    pub local: PathBuf,
+    pub local: Local,
     pub offered: OfferedFile,
+}
+
+pub(crate) enum Local {
+    Path(PathBuf),
+    Open(Box<dyn FnOnce() -> std::io::Result<File> + Send>),
+}
+
+/// Un archivo sin ruta: en los móviles, las demás apps prestan su contenido, no dicen dónde está.
+pub struct Shared {
+    /// Nombre, con barras si va dentro de una carpeta.
+    pub name: String,
+    pub size: u64,
+    /// Segundos desde 1970, o 0.
+    pub modified: u64,
+    /// Se llama cuando le toca salir, para no tener miles de archivos abiertos a la vez.
+    pub open: Box<dyn FnOnce() -> std::io::Result<File> + Send>,
+}
+
+pub(crate) fn shared(files: Vec<Shared>) -> Result<Vec<Source>> {
+    if files.is_empty() || files.len() > MAX_FILES {
+        return Err(Error::Protocol(format!("se pueden enviar entre 1 y {MAX_FILES} archivos")));
+    }
+    let source = |f: Shared| Source {
+        local: Local::Open(f.open),
+        offered: OfferedFile { path: f.name, size: f.size, modified: f.modified },
+    };
+    Ok(files.into_iter().map(source).collect())
 }
 
 /// Recorre archivos y carpetas. Los enlaces simbólicos se omiten para no enviar
@@ -36,7 +64,7 @@ pub(crate) fn collect(paths: &[PathBuf]) -> Result<Vec<Source>> {
             } else if meta.is_file() {
                 let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
                 out.push(Source {
-                    local: path,
+                    local: Local::Path(path),
                     offered: OfferedFile {
                         path: rel,
                         size: meta.len(),

@@ -25,6 +25,7 @@ pub use audio::{AudioRouter, Headset, normalize_address};
 pub use clipboard::{ClipContent, ClipRead, Clipboard};
 pub use engine::{Event, Host, Nexo, Options};
 pub use error::{Error, Result};
+pub use files::Shared;
 pub use identity::DeviceId;
 pub use protocol::{Form, Platform};
 pub use snapshot::*;

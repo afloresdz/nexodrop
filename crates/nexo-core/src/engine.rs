@@ -33,6 +33,8 @@ const PROMPT_TIMEOUT: Duration = Duration::from_secs(90);
 const EVERYONE_FOR: Duration = Duration::from_secs(600);
 const CLIP_POLL: Duration = Duration::from_millis(350);
 const CLIP_HISTORY: usize = 24;
+/// Margen en el que dos copias en equipos distintos cuentan como simultáneas.
+const CLIP_RACE: Duration = Duration::from_secs(5);
 
 /// Lo que aporta cada sistema operativo.
 #[derive(Clone, Default)]
@@ -42,9 +44,11 @@ pub struct Host {
     pub model: String,
     pub clipboard: Option<Arc<dyn Clipboard>>,
     pub audio: Option<Arc<dyn AudioRouter>>,
-    /// Porcentaje y si está cargando.
-    pub battery: Option<Arc<dyn Fn() -> Option<(u8, bool)> + Send + Sync>>,
+    pub battery: Option<Arc<Battery>>,
 }
+
+/// Porcentaje y si está cargando.
+pub type Battery = dyn Fn() -> Option<(u8, bool)> + Send + Sync;
 
 pub struct Options {
     pub data_dir: PathBuf,
@@ -465,6 +469,18 @@ impl Nexo {
             }
             self.on_local_clip(content);
         }
+    }
+
+    /// Envía algo copiado aunque el sistema no deje vigilar el portapapeles, como en los móviles.
+    /// Sin destino va a todos los que lo comparten. Devuelve a cuántos equipos ha salido.
+    pub fn share_clip(&self, content: ClipContent, to: Option<DeviceId>) -> Result<usize> {
+        if !content.within_limits() {
+            return Err(Error::Protocol("está vacío o es demasiado grande".into()));
+        }
+        if !self.state().settings.clipboard {
+            return Err(Error::Protocol("el portapapeles compartido está desactivado".into()));
+        }
+        Ok(self.spread_clip(content, to))
     }
 
     pub fn clip_image(&self, clip: u64) -> Option<Vec<u8>> {
@@ -1081,20 +1097,27 @@ impl Nexo {
     }
 
     fn on_local_clip(&self, content: ClipContent) {
+        if self.state().settings.clipboard {
+            self.spread_clip(content, None);
+        }
+    }
+
+    fn spread_clip(&self, content: ClipContent, to: Option<DeviceId>) -> usize {
         let me = self.id();
         let (clip, targets) = {
             let mut s = self.state();
-            if !s.settings.clipboard {
-                return;
-            }
-            s.clock += 1;
+            // La hora de partida evita volver a contar desde cero tras un reinicio.
+            s.clock = (s.clock + 1).max(now_ms());
             let clip = Clip { id: pairing::random_u64(), origin: me, clock: s.clock, content };
             s.push_clip(clip.clone());
             let mut targets = s.trusted_links();
-            targets.retain(|(id, _)| s.trusted(*id).is_some_and(|t| t.prefs.clipboard));
+            targets.retain(|(id, _)| {
+                to.map_or_else(|| s.trusted(*id).is_some_and(|t| t.prefs.clipboard), |to| to == *id)
+            });
             (clip, targets)
         };
         self.touch();
+        let count = targets.len();
         for (id, conn) in targets {
             let req = Request::Clip(clip.clone());
             self.spawn(|_| async move {
@@ -1103,12 +1126,15 @@ impl Nexo {
                 }
             });
         }
+        count
     }
 
     fn on_remote_clip(&self, from: DeviceId, clip: Clip, prefs: DevicePrefs) {
         let name = {
             let mut s = self.state();
-            let newest = s.clips.front().map(|(c, _)| (c.clock, c.origin));
+            // Solo compite lo copiado casi a la vez; pasado eso manda lo último, aunque el reloj del otro atrase.
+            let recent = now_ms().saturating_sub(CLIP_RACE.as_millis() as u64);
+            let newest = s.clips.front().filter(|(_, at)| *at >= recent).map(|(c, _)| (c.clock, c.origin));
             if !s.settings.clipboard || !prefs.clipboard || clip.origin != from || !clip.content.within_limits() {
                 return;
             }

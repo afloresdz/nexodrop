@@ -370,6 +370,65 @@ async fn a_stranger_must_be_accepted_and_cancelling_leaves_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn content_lent_by_another_app_arrives_like_any_file() {
+    let (a, b) = (peer("Móvil").await, peer("PC").await);
+    pair(&a, &b).await;
+    let photo: Vec<u8> = (0..3_000_000u32).map(|i| (i * 7) as u8).collect();
+    let (real, gone) = (a.dir.path().join("prestado"), a.dir.path().join("ya-no-está"));
+    std::fs::write(&real, &photo).unwrap();
+    let lend = |name: &str, path: &Path, size: usize| {
+        let path = path.to_owned();
+        Shared { name: name.into(), size: size as u64, modified: 0, open: Box::new(move || std::fs::File::open(path)) }
+    };
+    a.nexo.send_shared(b.nexo.id(), vec![lend("foto.jpg", &real, photo.len()), lend("Viaje/mar.jpg", &real, photo.len())]);
+    until("llegan", || b.nexo.snapshot().transfers.iter().any(|t| t.state == TransferState::Done)).await;
+    assert_eq!(std::fs::read(b.downloads().join("foto.jpg")).unwrap(), photo);
+    assert_eq!(std::fs::read(b.downloads().join("Viaje/mar.jpg")).unwrap(), photo);
+
+    // La otra app retira el archivo antes de que salga: se avisa y no queda nada a medias a la vista.
+    let id = a.nexo.send_shared(b.nexo.id(), vec![lend("tarde.jpg", &gone, 10)]);
+    until("falla", || a.nexo.snapshot().transfers.iter().any(|t| t.id == id && t.state == TransferState::Failed)).await;
+    assert!(!b.downloads().join("tarde.jpg").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_shares_its_clipboard_only_when_asked() {
+    let (a, b) = (peer("Móvil").await, peer("PC").await);
+    pair(&a, &b).await;
+    assert_eq!(a.nexo.share_clip(ClipContent::text("hola"), None).unwrap(), 1);
+    until("llega", || b.clip.text() == "hola").await;
+    // Pedirlo otra vez lo vuelve a mandar, aunque sea lo mismo.
+    b.clip.copy(ClipContent::text("otra cosa"), true);
+    assert_eq!(a.nexo.share_clip(ClipContent::text("hola"), Some(b.nexo.id())).unwrap(), 1);
+    until("vuelve a llegar", || b.clip.text() == "hola").await;
+    assert_eq!(a.nexo.share_clip(ClipContent::text("a nadie"), Some(a.nexo.id())).unwrap(), 0);
+    assert!(a.nexo.share_clip(ClipContent::text(""), None).is_err());
+    a.nexo.set_clipboard(false);
+    assert!(a.nexo.share_clip(ClipContent::text("no"), None).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_copied_just_after_a_restart_is_not_taken_for_old() {
+    let (a, b) = (peer("Móvil").await, peer("PC").await);
+    pair(&a, &b).await;
+    for text in ["una", "dos", "tres"] {
+        b.nexo.share_clip(ClipContent::text(text), None).unwrap();
+    }
+    a.nexo.shutdown();
+    let options = Options {
+        data_dir: a.dir.path().join("datos"),
+        name: "Móvil".into(),
+        downloads: a.downloads(),
+        port: 0,
+        discovery: false,
+    };
+    let again = Nexo::start(options, Host::default()).await.unwrap();
+    until("reconecta", || again.snapshot().devices.iter().any(|d| d.trusted && d.online)).await;
+    assert_eq!(again.share_clip(ClipContent::text("tras reiniciar"), None).unwrap(), 1);
+    until("llega", || b.clip.text() == "tras reiniciar").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn clipboard_is_shared_without_echo() {
     let (a, b, c) = (peer("Mac").await, peer("PC").await, peer("Portátil").await);
     pair(&a, &b).await;
