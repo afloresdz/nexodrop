@@ -64,13 +64,9 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - run: rustup default stable
       - run: rustup target add aarch64-linux-android
-      # Gradle 8.14 no arranca con Java 25, que es el que trae la máquina.
-      - uses: actions/setup-java@{"message":"GitHub access to this repository is not enabled for this session
-        with:
-          distribution: temurin
-          java-version: 21
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;30.0.16248370" > /dev/null
-      - run: ./gradlew --no-daemon :app:assembleRelease
+      # Gradle 8.14 no arranca con Java 25, el que la máquina usa por defecto.
+      - run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew --no-daemon :app:assembleRelease
         working-directory: apps/android
       - uses: actions/upload-artifact@v7
         with:
