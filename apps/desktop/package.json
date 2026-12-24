@@ -22,6 +22,6 @@
     "vite-plugin-singlefile": "^2.3.4"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.13.0"
+    "@tauri-apps/api": "~2.12.5"
   }
 }
