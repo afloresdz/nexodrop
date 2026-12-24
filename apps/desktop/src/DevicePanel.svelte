@@ -31,7 +31,7 @@
 </script>
 
 <Panel title={d.name} {sub} {close} {look}>
-  {#snippet art()}<Mini {d} size={fit(drawing(d), 290, 132)} />{/snippet}
+  {#snippet art()}<Mini {d} size={fit(drawing(d), 236, 132)} />{/snippet}
   <div class="send">
   <h2>Enviar</h2>
   <div class="acts">

@@ -16,7 +16,7 @@
 </script>
 
 <Panel title="Este equipo" {close} {look}>
-  {#snippet art()}<Mini d={me} size={fit(drawing(me), 290, 132)} />{/snippet}
+  {#snippet art()}<Mini d={me} size={fit(drawing(me), 236, 132)} />{/snippet}
   <label>Nombre con el que lo ven los demás<input class="field" id="name" value={me.name} maxlength="48" spellcheck="false" onchange={rename} /></label>
   <div class="group">
     <Switch label="Portapapeles compartido" note="Las contraseñas que tu gestor marca como secretas no salen de aquí" on={me.clipboard} set={(v) => run(bridge.setClipboard(v))} />

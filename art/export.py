@@ -21,7 +21,9 @@ DENSITY = 2.2  # píxeles de imagen por píxel de la app
 def pack(name):
     i = info[name]
     im = Image.open(src / f"{name}.png").convert("RGBA")
-    solid = np.asarray(im)[..., 3] > 215
+    a = np.asarray(im)
+    # Cuenta también el plástico transparente, que es claro; la sombra es oscura y se queda fuera.
+    solid = (a[..., 3] > 215) | ((a[..., 3] > 60) & (a[..., :3].min(2) > 120))
     ys, xs = np.where(solid.sum(1) > 2)[0], np.where(solid.sum(0) > 2)[0]
     w, h = im.size
     body = [round(100 * v, 2) for v in (xs[0] / w, ys[0] / h, (xs[-1] - xs[0] + 1) / w, (ys[-1] - ys[0] + 1) / h)]
