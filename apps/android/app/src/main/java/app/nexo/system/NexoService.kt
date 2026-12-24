@@ -73,7 +73,7 @@ class NexoService : LifecycleService() {
 
     /** Quien prefiere no dejarlo en segundo plano solo lo tiene mientras lo usa y hasta que acaben sus envíos. */
     private suspend fun leaveIfUnwanted() {
-        while (Settings(this).background || App.visible || nexo.state.value?.transfers.orEmpty().any { it.live }) delay(10_000)
+        while (Settings(this).background || App.inUse || nexo.state.value?.transfers.orEmpty().any { it.live }) delay(10_000)
         stopSelf()
     }
 

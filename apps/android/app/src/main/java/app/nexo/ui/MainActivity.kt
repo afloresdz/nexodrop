@@ -96,14 +96,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(state)
         window.isNavigationBarContrastEnforced = false
         if (state == null) wanted = intent.getStringExtra("device")
-        NexoService.start(this)
         setContent {
             NexoTheme {
                 val s by App.nexo.state.collectAsStateWithLifecycle()
                 val failure by App.nexo.failure.collectAsStateWithLifecycle()
                 Box(Modifier.fillMaxSize().background(C.bg).background(studio())) {
                     val now = s
-                    if (now != null) Home(now, wanted) { wanted = null }
+                    if (now != null && failure == null) Home(now, wanted) { wanted = null }
                     else if (failure != null) Column(Modifier.align(Alignment.Center).padding(32.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                         Title("NexoDrop no ha podido arrancar")
                         Note(failure!!)

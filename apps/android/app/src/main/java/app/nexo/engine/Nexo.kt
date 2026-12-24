@@ -18,8 +18,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -32,7 +35,8 @@ import kotlinx.serialization.json.put
 
 /** El motor, visto desde Kotlin: un estado que se observa y unas órdenes que se piden. */
 class Nexo(private val context: Context) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** De uno en uno: si se vuelve a la app justo cuando el motor se para, arranca después y no a la vez. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     @Volatile private var running = false
 
     private val _state = MutableStateFlow<Snapshot?>(null)
@@ -48,7 +52,7 @@ class Nexo(private val context: Context) {
 
     fun start() { scope.launch { startNow() } }
 
-    private fun startNow() {
+    @Synchronized private fun startNow() {
         if (running) return
         val config = buildJsonObject {
             put("dataDir", File(context.filesDir, "motor").apply { mkdirs() }.path)
@@ -69,14 +73,17 @@ class Nexo(private val context: Context) {
 
     fun stop() {
         scope.launch {
-            running = false
-            Native.stop()
-            refresh()
+            synchronized(this@Nexo) {
+                running = false
+                Native.stop()
+            }
+            // Lo que se ve sigue ahí, sin conexión, hasta que el motor vuelva.
+            _state.update { s -> s?.copy(devices = s.devices.map { it.copy(online = false) }, prompts = emptyList()) }
         }
     }
 
     private fun refresh() {
-        _state.value = Native.snapshot()?.let { json.decodeFromString<Snapshot>(it) }?.also(Skins::arrive)
+        Native.snapshot()?.let { json.decodeFromString<Snapshot>(it) }?.also(Skins::arrive)?.let { _state.value = it }
     }
 
     /** El nombre que la persona le ha puesto al teléfono, o su modelo. */
@@ -127,6 +134,9 @@ class Nexo(private val context: Context) {
 
     /** Empieza el envío y devuelve su número; el avance va en [state]. */
     suspend fun send(device: String, files: List<Contents.Item>): Long {
+        // Al volver de elegir fotos, el motor puede acabar de arrancar: se le da un momento para reencontrar el equipo.
+        withContext(Dispatchers.IO) { startNow() }
+        withTimeoutOrNull(8_000) { state.first { s -> s?.devices.orEmpty().any { it.id == device && it.online } } }
         val list = buildJsonArray {
             for (f in files) add(buildJsonObject { put("uri", f.uri.toString()); put("name", f.name); put("size", f.size); put("modified", f.modified) })
         }

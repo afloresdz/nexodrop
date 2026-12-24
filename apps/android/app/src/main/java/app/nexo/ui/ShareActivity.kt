@@ -55,7 +55,6 @@ import app.nexo.engine.Device
 import app.nexo.engine.TransferState
 import app.nexo.system.Contents
 import app.nexo.system.Copied
-import app.nexo.system.NexoService
 import app.nexo.system.Shortcuts
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -67,7 +66,6 @@ class ShareActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(state)
-        NexoService.start(this)
         val uris = when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterNotNull()

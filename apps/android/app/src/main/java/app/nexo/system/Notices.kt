@@ -104,7 +104,7 @@ class Notices(private val context: Context) {
             else -> return
         }
         val b = base(TRANSFER_CHANNEL).setContentTitle(title).setText(text).setAutoCancel(true).setContentIntent(open())
-        if (t.state == TransferState.done) b.setTimeoutAfter(8000)
+        if (t.state == TransferState.done) b.setTimeoutAfter(10 * 60_000)
         post(2_000_000 + (t.id % 1_000_000).toInt(), b.build())
     }
 

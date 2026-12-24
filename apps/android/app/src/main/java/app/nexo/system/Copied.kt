@@ -81,11 +81,6 @@ object Copied {
 class ClipActivity : ComponentActivity() {
     private var done = false
 
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
-        NexoService.start(this)
-    }
-
     override fun onWindowFocusChanged(focused: Boolean) {
         super.onWindowFocusChanged(focused)
         if (!focused || done) return
@@ -98,7 +93,6 @@ class ClipActivity : ComponentActivity() {
 class TextActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        NexoService.start(this)
         val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty()
         lifecycleScope.launch { say { Copied.send(text) } }
     }
