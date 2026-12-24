@@ -87,6 +87,8 @@ impl TransferState {
 #[serde(rename_all = "camelCase")]
 pub struct TransferView {
     pub id: u64,
+    /// Cuándo empezó, en milisegundos desde 1970.
+    pub at: u64,
     pub device: DeviceId,
     pub device_name: String,
     pub outgoing: bool,

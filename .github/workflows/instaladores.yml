@@ -1,0 +1,49 @@
+name: Instaladores
+
+# Solo a mano o al publicar una etiqueta: en un repositorio privado, cada minuto de Mac gasta diez de la cuota.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  escritorio:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nombre: Nexo-Mac
+            os: macos-latest
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            build: --target universal-apple-darwin --bundles dmg
+            archivo: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          - nombre: Nexo-Windows
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            build: --target x86_64-pc-windows-msvc --bundles nsis
+            archivo: target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+    name: ${{ matrix.nombre }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - run: rustup target add ${{ matrix.targets }}
+      - run: npm ci
+        working-directory: apps/desktop
+      - run: npx tauri build ${{ matrix.build }}
+        working-directory: apps/desktop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.nombre }}
+          path: ${{ matrix.archivo }}
+          if-no-files-found: error
+      # Al final: si una prueba falla se ve en rojo, pero el instalador ya está subido.
+      - run: cargo test --locked -p nexo-core -p nexo-platform

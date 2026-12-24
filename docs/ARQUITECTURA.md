@@ -6,6 +6,7 @@ apps/desktop/src-tauri    Ventana, bandeja, notificaciones, puente.
 crates/nexo-core          El motor. No conoce ningún sistema operativo.
 crates/nexo-platform      Portapapeles, cascos y batería de macOS, Windows y Linux.
 crates/nexo-cli           Consola para probar entre equipos.
+art/                      Modelos 3D de los equipos, los fondos y el icono.
 ```
 
 El motor recibe un `Host` (portapapeles, cascos, batería) y ofrece dos cosas: `snapshot()`, el estado entero, y métodos
@@ -41,6 +42,25 @@ para actuar. Un cliente de Android o iPhone implementa ese `Host` en Kotlin o Sw
 
 Los nombres de archivo recibidos se limpian (rutas, nombres reservados de Windows, caracteres que ocultan la extensión) y
 nunca se sobrescribe nada. Los enlaces solo pueden ser `http` o `https`.
+
+## Imágenes de la interfaz
+
+Los equipos son renders de Blender con un hueco en la pantalla: la app dibuja detrás el fondo, el progreso y los avisos.
+`art.json` guarda dónde cae ese hueco. Para rehacerlos hacen falta Python 3.13, `bpy==5.3.0`, `numpy` y `pillow`:
+
+```bash
+mkdir -p renders && python art/devices.py renders 128 | tee renders/log.txt
+```
+
+```bash
+python art/wallpapers.py renders 40
+```
+
+```bash
+python art/export.py renders renders/log.txt apps/desktop/src/art
+```
+
+El icono: `python art/icon.py icono.png 96` y, en `apps/desktop`, `npx tauri icon icono.png`.
 
 ## Deuda conocida
 

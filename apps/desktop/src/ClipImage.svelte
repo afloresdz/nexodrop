@@ -13,8 +13,8 @@
   });
 </script>
 
-{#if src}<img {src} alt="Imagen copiada" />{:else}<span>Imagen</span>{/if}
+{#if src}<img {src} alt="Imagen copiada" draggable="false" />{/if}
 
 <style>
-  img { display: block; max-width: 100%; max-height: 92px; border-radius: 8px; justify-self: start; }
+  img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 </style>

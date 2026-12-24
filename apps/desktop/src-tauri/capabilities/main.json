@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "La ventana solo puede escuchar el estado y llamar a las órdenes propias",
+  "description": "La ventana solo puede escuchar el estado, moverse desde su barra y llamar a las órdenes propias",
   "windows": ["main"],
-  "permissions": ["core:event:default", "core:webview:default"]
+  "permissions": ["core:event:default", "core:webview:default", "core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize"]
 }

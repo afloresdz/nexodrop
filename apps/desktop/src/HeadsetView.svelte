@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { Headset } from "./lib/types";
+  import Battery from "./Battery.svelte";
+  import Shot from "./Shot.svelte";
 
   let { headset: h, place, onopen, ondrag, ondrop }: {
     headset: Headset; place: string; onopen: () => void;
@@ -36,30 +38,25 @@
   style={at ? `translate:${at.x}px ${at.y}px` : ""}
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}
   onclick={() => { if (!dragged) onopen(); dragged = false; }}>
-  <span class="tag"><strong class="cut">{h.name}</strong><span class="soft">{h.moving ? "Cambiando" : h.battery != null ? `Batería al ${h.battery} %` : h.on ? "Conectados" : "Sin conectar"}</span></span>
-  <svg viewBox="0 0 120 128" width="104" height="111" aria-hidden="true">
-    <path d="M20 84C8 20 38 7 60 7s52 13 40 77" fill="none" stroke="var(--hs)" stroke-width="9" stroke-linecap="round" />
-    <path d="M26 58C24 24 42 13 60 13s36 11 34 45" fill="none" stroke="#5a4f52" stroke-width="3" stroke-linecap="round" />
-    <path d="M13 70h13v26H13zM94 70h13v26H94z" fill="var(--hs2)" />
-    <rect x="5" y="72" width="29" height="55" rx="13.5" fill="var(--hs2)" />
-    <rect x="86" y="72" width="29" height="55" rx="13.5" fill="var(--hs)" />
-    <rect x="28" y="77" width="13" height="45" rx="6.5" fill="#6d5f62" />
-    <rect x="79" y="77" width="13" height="45" rx="6.5" fill="#574b4e" />
-    <path d="M11 84v28" stroke="#76686b" stroke-width="2.5" stroke-linecap="round" />
-  </svg>
+  <span class="body"><Shot name="headphones" /></span>
+  <span class="cap">
+    <strong class="cut">{h.name}</strong>
+    <span class="sub cut num">{#if h.moving}Cambiando{:else if !h.on}Sin conectar{:else if h.battery != null}<Battery level={h.battery} />{:else}Conectados{/if}</span>
+  </span>
 </button>
 
 <style>
-  .headset { display: grid; justify-items: center; gap: 10px; width: 124px; cursor: grab; touch-action: none; border-radius: 14px; position: relative; color: var(--ink); }
-  .tag { display: grid; max-width: 100%; text-align: center; line-height: 1.3; }
-  .tag strong { font-weight: 600; font-size: 14.5px; }
-  .tag .soft { font-size: 13.5px; }
-  svg { display: block; filter: drop-shadow(11px 3px 7px var(--shade)); transition: rotate .3s var(--spring), scale .3s var(--spring); transform-origin: 50% 90%; }
-  .headset:hover svg { rotate: -3deg; }
+  .headset { display: block; position: relative; width: 100%; touch-action: none; border-radius: 18px; cursor: grab; }
+  .headset:focus-visible { outline-offset: 10px; }
+  .body { display: block; transform-origin: 50% 80%; transition: scale .45s var(--out), rotate .45s var(--out), translate .45s var(--out); }
+  .headset:hover .body { translate: 0 -5px; }
   .held { cursor: grabbing; z-index: 10; pointer-events: none; }
-  .held svg { scale: 1.1; rotate: -7deg; }
-  .held .tag { opacity: 0; }
-  .idle svg { opacity: .6; }
-  .moving svg { animation: hop .55s ease-in-out infinite alternate; }
-  @keyframes hop { from { translate: 0 0; } to { translate: 0 -9px; rotate: 4deg; } }
+  .held .body { scale: .82; rotate: -8deg; translate: 0 -18px; }
+  .cap { position: absolute; top: 100%; left: 50%; translate: -50% 0; width: calc(100% + 40px); margin-top: 18px; display: grid; justify-items: center; line-height: 1.35; transition: opacity .2s; }
+  .cap strong { max-width: 100%; font-size: 15px; font-weight: 610; letter-spacing: -.01em; }
+  .sub { max-width: 100%; color: var(--soft); font-size: 13px; }
+  .held .cap { opacity: 0; }
+  .idle .body { opacity: .45; }
+  .moving .body { animation: float .7s ease-in-out infinite alternate; }
+  @keyframes float { from { translate: 0 0; } to { translate: 0 -14px; rotate: 3deg; } }
 </style>

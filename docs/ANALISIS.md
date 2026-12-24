@@ -13,7 +13,7 @@ En **Android** se llega cerca: casi todo es automático, salvo copiar *desde* el
 En **iPhone** el techo lo pone Apple: una app de terceros no puede leer el portapapeles en segundo plano ni mover
 unos cascos Bluetooth. Ahí la meta realista es «un toque desde Compartir, el Centro de Control o el botón de Acción».
 
-Por eso el producto no debe venderse como «Continuity en todas partes», sino como «todos tus equipos en un estante»,
+Por eso el producto no debe venderse como «Continuity en todas partes», sino como «todos tus equipos, juntos»,
 y ser muy claro en cada equipo sobre lo que hace solo y lo que pide un toque.
 
 ## Función por función

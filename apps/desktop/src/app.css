@@ -1,57 +1,72 @@
-/* Un estante de estudio: pared de color, balda y mueble. Los equipos son los objetos. */
+/* Un estudio de fotografía: fondo sin costuras, luz suave y el color lo ponen las pantallas. */
 :root {
   color-scheme: light;
-  --wall: #ffb8a0; --wall2: #ff9f86; --edge: #fff6f1; --lip: #e9cfc4; --cab: #ffffff;
-  --ink: #210f12; --soft: #6e4a47; --rule: #f0e2dc; --hover: #fbf1ed;
-  --accent: #2438f0; --on-accent: #ffffff; --bad: #b3122f; --shade: rgb(90 24 14 / .34);
-  --metal: #d9d7d6; --metal2: #a9a5a4; --bezel: #161214; --hs: #1c1719; --hs2: #2f272a;
-  --spring: cubic-bezier(.3, 1.45, .5, 1);
+  --bg: #ededef; --lit: #ffffff; --floor: #dcdce0;
+  --ink: #131316; --soft: #5f5f68; --faint: #8b8b95;
+  --card: #ffffff; --glass: rgb(255 255 255 / .74); --line: rgb(0 0 0 / .09);
+  --fill: rgb(0 0 0 / .055); --fill2: rgb(0 0 0 / .1); --thumb: #ffffff;
+  --accent: #1f5bff; --on-accent: #ffffff; --bad: #c81e2c; --good: #14875a;
+  --lift: 0 0 0 .5px rgb(0 0 0 / .08), 0 1px 2px rgb(0 0 0 / .05), 0 12px 28px -14px rgb(0 0 0 / .24);
+  --float: 0 0 0 .5px rgb(0 0 0 / .1), 0 30px 70px -20px rgb(0 0 0 / .38);
+  --glow: .3; --veil: rgb(30 30 36 / .17);
+  --out: cubic-bezier(.32, .72, 0, 1); --spring: cubic-bezier(.3, 1.4, .5, 1);
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   color-scheme: dark;
-  --wall: #4a1d20; --wall2: #35141a; --edge: #6b3230; --lip: #2a1013; --cab: #1a0d10;
-  --ink: #ffeae3; --soft: #cda59c; --rule: #351c1f; --hover: #281418;
-  --accent: #8fa2ff; --on-accent: #120a2b; --bad: #ff8d9b; --shade: rgb(0 0 0 / .5);
-  --metal: #8f8987; --metal2: #5d5756; --bezel: #0b0809; --hs: #7d6d70; --hs2: #94838a;
+  --bg: #0c0c0e; --lit: #2a2a2f; --floor: #17171a;
+  --ink: #f5f5f7; --soft: #a9a9b3; --faint: #7d7d88;
+  --card: #1e1e22; --glass: rgb(36 36 41 / .76); --line: rgb(255 255 255 / .1);
+  --fill: rgb(255 255 255 / .085); --fill2: rgb(255 255 255 / .15); --thumb: #5c5c66;
+  --accent: #3f74ff; --on-accent: #ffffff; --bad: #ff7a83; --good: #4fd39a;
+  --lift: 0 0 0 .5px rgb(255 255 255 / .1), inset 0 .5px 0 rgb(255 255 255 / .08), 0 14px 30px -14px rgb(0 0 0 / .8);
+  --float: 0 0 0 .5px rgb(255 255 255 / .16), inset 0 .5px 0 rgb(255 255 255 / .1), 0 30px 80px -16px rgb(0 0 0 / .9);
+  --glow: .62; --veil: rgb(0 0 0 / .5);
 } }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --wall: #4a1d20; --wall2: #35141a; --edge: #6b3230; --lip: #2a1013; --cab: #1a0d10;
-  --ink: #ffeae3; --soft: #cda59c; --rule: #351c1f; --hover: #281418;
-  --accent: #8fa2ff; --on-accent: #120a2b; --bad: #ff8d9b; --shade: rgb(0 0 0 / .5);
-  --metal: #8f8987; --metal2: #5d5756; --bezel: #0b0809; --hs: #7d6d70; --hs2: #94838a;
+  --bg: #0c0c0e; --lit: #2a2a2f; --floor: #17171a;
+  --ink: #f5f5f7; --soft: #a9a9b3; --faint: #7d7d88;
+  --card: #1e1e22; --glass: rgb(36 36 41 / .76); --line: rgb(255 255 255 / .1);
+  --fill: rgb(255 255 255 / .085); --fill2: rgb(255 255 255 / .15); --thumb: #5c5c66;
+  --accent: #3f74ff; --on-accent: #ffffff; --bad: #ff7a83; --good: #4fd39a;
+  --lift: 0 0 0 .5px rgb(255 255 255 / .1), inset 0 .5px 0 rgb(255 255 255 / .08), 0 14px 30px -14px rgb(0 0 0 / .8);
+  --float: 0 0 0 .5px rgb(255 255 255 / .16), inset 0 .5px 0 rgb(255 255 255 / .1), 0 30px 80px -16px rgb(0 0 0 / .9);
+  --glow: .62; --veil: rgb(0 0 0 / .5);
 }
 * { box-sizing: border-box; min-width: 0; }
 html, body, #app { height: 100%; }
 body {
-  margin: 0; background: var(--cab); color: var(--ink); overflow: hidden;
-  font: 450 15px/1.45 "Mona Sans Variable", "Segoe UI", system-ui, sans-serif;
+  margin: 0; background: var(--bg); color: var(--ink); overflow: hidden;
+  /* La letra de cada sistema: San Francisco en Mac, Segoe en Windows, Roboto en Android. */
+  font: 400 14px/1.4 -apple-system, "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; cursor: default;
 }
-h1, h2, h3, p { margin: 0; }
-h2 { font-size: 17px; font-weight: 650; font-stretch: 112%; letter-spacing: -.005em; }
-button, input { font: inherit; color: inherit; }
-button { border: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
+h1, h2, h3, p { margin: 0; font-weight: inherit; }
+h1, h2 { font-family: -apple-system, "Segoe UI Variable Display", "Segoe UI", "Inter Display", "Inter", system-ui, sans-serif; letter-spacing: -.018em; }
+button, input { font: inherit; color: inherit; letter-spacing: inherit; }
+button { border: 0; background: none; padding: 0; cursor: default; touch-action: manipulation; }
+img { display: block; }
 :focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; }
 .btn {
-  min-height: 36px; padding: 0 15px; border-radius: 10px; font-weight: 600; white-space: nowrap;
-  background: color-mix(in srgb, var(--ink) 9%, transparent); transition: background .15s, scale .15s;
+  display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px;
+  min-height: 34px; padding: 0 14px; border-radius: 99px; font-weight: 590; white-space: nowrap;
+  background: var(--fill); transition: background .15s, scale .2s var(--out);
 }
-.btn:hover { background: color-mix(in srgb, var(--ink) 15%, transparent); }
-.btn:active { scale: .97; }
+.btn:hover { background: var(--fill2); }
+.btn:active { scale: .965; }
 .btn.main { background: var(--accent); color: var(--on-accent); }
-.btn.main:hover { background: color-mix(in srgb, var(--accent) 86%, var(--ink)); }
+.btn.main:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+.btn.big { min-height: 44px; font-size: 15px; }
+.btn.round { flex: none; width: 34px; padding: 0; }
 .btn.bad { color: var(--bad); }
-.btn:disabled { opacity: .5; cursor: default; }
-.link { color: var(--soft); font-weight: 550; padding: 6px 2px; }
-.link:hover { color: var(--ink); }
+.btn:disabled { opacity: .45; }
 .field {
-  width: 100%; min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1.5px solid var(--rule);
-  background: var(--cab); user-select: text; -webkit-user-select: text;
+  width: 100%; min-height: 40px; padding: 0 14px; border-radius: 12px; border: 0;
+  background: var(--fill); user-select: text; -webkit-user-select: text;
 }
 .field::placeholder { color: var(--soft); }
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .soft { color: var(--soft); }
 .num { font-variant-numeric: tabular-nums; }
-@media (pointer: coarse) { .btn { min-height: 44px; } }
+@media (pointer: coarse) { .btn { min-height: 44px; } .btn.round { width: 44px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

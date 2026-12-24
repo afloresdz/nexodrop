@@ -1,26 +1,37 @@
 <script lang="ts">
   import { flip } from "svelte/animate";
-  import { cubicInOut } from "svelte/easing";
+  import { cubicInOut, cubicOut } from "svelte/easing";
+  import { prefersReducedMotion } from "svelte/motion";
+  import { MediaQuery } from "svelte/reactivity";
+  import { fly, scale } from "svelte/transition";
+  import { artOf, bodyRatio } from "./lib/art";
   import { bridge } from "./lib/bridge";
-  import type { Device, Headset, Snapshot, Visibility } from "./lib/types";
-  import Clips from "./Clips.svelte";
+  import type { Device, Form, Headset, Snapshot, Visibility } from "./lib/types";
+  import DevicePanel from "./DevicePanel.svelte";
   import DeviceView from "./DeviceView.svelte";
-  import DeviceSheet from "./DeviceSheet.svelte";
-  import HeadsetSheet from "./HeadsetSheet.svelte";
+  import FileIcon from "./FileIcon.svelte";
+  import HeadsetPanel from "./HeadsetPanel.svelte";
   import HeadsetView from "./HeadsetView.svelte";
+  import Icon from "./Icon.svelte";
   import PairSheet from "./PairSheet.svelte";
   import Prompts from "./Prompts.svelte";
-  import SettingsSheet from "./SettingsSheet.svelte";
-  import Transfers from "./Transfers.svelte";
+  import Recent from "./Recent.svelte";
+  import SettingsPanel from "./SettingsPanel.svelte";
 
+  type Open = { kind: "device" | "headset"; id: string } | { kind: "pair" | "settings" } | null;
   let s = $state.raw<Snapshot | null>(null);
   let over = $state<string | null>(null);
   let dragging = $state<"files" | Headset | null>(null);
-  let sheet = $state<{ kind: "device"; id: string } | { kind: "pair" } | { kind: "settings" } | { kind: "headset"; address: string } | null>(null);
-  let toast = $state("");
+  let open = $state<Open>(null);
+  let menu = $state(false);
+  let toast = $state<{ text: string; bad: boolean } | null>(null);
   let timer: ReturnType<typeof setTimeout>;
 
-  bridge.onState((next) => (s = next));
+  bridge.onState((next) => {
+    // Con la app de verdad, la barra deja sitio a los botones de ventana del Mac.
+    if (!s && !bridge.demo) document.documentElement.dataset.os = next.me.platform;
+    s = next;
+  });
   bridge.onFileDrag((e) => {
     if (e.type === "leave") { dragging = over = null; return; }
     const id = deviceAt(e.x, e.y);
@@ -28,157 +39,215 @@
     over = d?.online ? d.id : null;
     dragging = "files";
     if (e.type !== "drop") return;
-    if (over) void run(bridge.send(over, e.files));
-    else say("Suelta los archivos encima de un equipo conectado.");
+    if (over) { throwInto(e.x, e.y, over, e.files); void run(bridge.send(over, e.files)); }
+    else say("Suelta los archivos encima de un equipo conectado.", true);
     dragging = over = null;
   });
 
   function deviceAt(x: number, y: number) {
     return document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-device]")?.dataset.device ?? null;
   }
-  function say(text: string) {
-    toast = text;
+  function say(text: string, bad = false) {
+    toast = { text, bad };
     clearTimeout(timer);
-    timer = setTimeout(() => (toast = ""), 4200);
+    timer = setTimeout(() => (toast = null), 3800);
   }
   async function run(action: Promise<unknown>) {
     try { await action; return true; } catch (e) {
       const text = typeof e === "string" ? e : "No se ha podido completar";
-      say(text.charAt(0).toUpperCase() + text.slice(1));
+      say(text.charAt(0).toUpperCase() + text.slice(1), true);
       return false;
     }
   }
 
-  type Item = { key: string; device: Device | null; headset?: Headset };
+  /** El archivo soltado cae dentro de la pantalla del equipo. */
+  let thrown = $state<{ key: number; x: number; y: number; dx: number; dy: number; title: string; files: number } | null>(null);
+  function throwInto(x: number, y: number, id: string, files: string[]) {
+    if (prefersReducedMotion.current) return;
+    const box = document.querySelector(`[data-device="${id}"]`)?.getBoundingClientRect();
+    if (!box) return;
+    const title = files[0]?.split(/[\\/]/).pop() ?? "";
+    thrown = { key: Date.now(), x, y, dx: box.x + box.width / 2 - x, dy: box.y + box.height * .4 - y, title, files: files.length };
+  }
+  const falling = (el: HTMLElement) => {
+    const { dx, dy } = thrown!;
+    el.animate([
+      { transform: "translate(-50%,-50%) scale(1.15)", opacity: 1 },
+      { transform: `translate(calc(-50% + ${dx * .3}px), calc(-50% + ${dy * .3 - 26}px)) scale(1.05) rotate(-4deg)`, opacity: 1, offset: .35 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.12)`, opacity: .2 },
+    ], { duration: 560, easing: "cubic-bezier(.5, 0, .3, 1)", fill: "forwards" }).onfinish = () => (thrown = null);
+  };
+
+  type Item = { key: string; device: Device | null; headset?: Headset; form: Form | "headset"; ratio: number };
   /** Los cascos van justo detrás del equipo que los tiene; así, al cambiar, se deslizan. */
-  const shelf = $derived.by<Item[]>(() => {
+  const row = $derived.by<Item[]>(() => {
     if (!s) return [];
     const items: Item[] = [];
-    const add = (device: Device | null, id: string) => {
-      items.push({ key: id, device });
-      for (const h of s!.headsets) if (h.on === id) items.push({ key: h.address, device: null, headset: h });
+    const cans = (h: Headset) => items.push({ key: h.address, device: null, headset: h, form: "headset", ratio: bodyRatio("headphones") });
+    const add = (device: Device | null, d: Snapshot["me"] | Device) => {
+      items.push({ key: d.id, device, form: d.form, ratio: bodyRatio(artOf(d.form, d.platform)) });
+      for (const h of s!.headsets) if (h.on === d.id) cans(h);
     };
-    add(null, s.me.id);
-    for (const d of s.devices) add(d, d.id);
-    for (const h of s.headsets) if (!items.some((i) => i.headset === h)) items.push({ key: h.address, device: null, headset: h });
+    add(null, s.me);
+    for (const d of s.devices) add(d, d);
+    for (const h of s.headsets) if (!items.some((i) => i.headset === h)) cans(h);
     return items;
   });
 
+  // La foto de familia se encuadra sola: todos los equipos, lo más grandes que quepan.
+  const wide = { laptop: 344, desktop: 372, tablet: 172, phone: 100, headset: 152 };
+  const GAP = 46, CAPTION = 84;
+  let w = $state(1000), h = $state(400);
+  const narrow = new MediaQuery("max-width: 700px");
+  const k = $derived.by(() => {
+    if (!row.length) return 1;
+    const extra = s?.devices.length ? 0 : 360;
+    const width = row.reduce((n, i) => n + wide[i.form], 0) + GAP * (row.length - 1) + extra;
+    const height = Math.max(...row.map((i) => wide[i.form] / i.ratio));
+    const tall = (h - CAPTION - 16) / height;
+    // En un móvil la fila se desliza: manda el alto, sin que un equipo llene la pantalla.
+    if (narrow.current) return Math.min(tall, (w * .74) / Math.max(...row.map((i) => wide[i.form])));
+    return Math.min(1.32, Math.max(.5, Math.min((w - 72) / width, tall)));
+  });
+
   const nameOf = (id: string | null) => (id === s?.me.id ? s?.me.name : s?.devices.find((d) => d.id === id)?.name) ?? "";
-  const views: [Visibility, string][] = [["hidden", "Nadie"], ["trusted", "Mis equipos"], ["everyone", "Todos"]];
+  const views: { id: Visibility; icon: string; title: string; note: string }[] = [
+    { id: "hidden", icon: "eye-slash", title: "Oculto", note: "Nadie puede encontrar este equipo" },
+    { id: "trusted", icon: "eye", title: "Mis equipos", note: "Solo los que ya has emparejado" },
+    { id: "everyone", icon: "globe-hemisphere-west", title: "Todos", note: "Cualquiera cerca, durante diez minutos" },
+  ];
+  const view = $derived(views.find((v) => v.id === s?.me.visibility) ?? views[1]!);
 
   function dropHeadset(h: Headset, x: number, y: number) {
     const to = deviceAt(x, y);
     over = null; dragging = null;
-    if (!to || to === h.on) return;
-    moveHeadset(h, to);
+    if (to && to !== h.on) moveHeadset(h, to);
   }
-  function moveHeadset(h: Headset, to: string) {
-    if (!h.known.includes(to)) return say(`Empareja antes ${h.name} con ${nameOf(to)} por Bluetooth.`);
-    void run(bridge.moveHeadset(h.address, to));
+  async function moveHeadset(h: Headset, to: string) {
+    if (!h.known.includes(to)) return say(`Empareja antes ${h.name} con ${nameOf(to)} por Bluetooth.`, true);
+    if (await run(bridge.moveHeadset(h.address, to))) say(`${h.name} en ${nameOf(to)}`);
   }
-  const current = $derived(sheet?.kind === "device" ? s?.devices.find((d) => d.id === (sheet as { id: string }).id) : undefined);
-  const headset = $derived(sheet?.kind === "headset" ? s?.headsets.find((h) => h.address === (sheet as { address: string }).address) : undefined);
+  const device = $derived(open?.kind === "device" ? s?.devices.find((d) => d.id === (open as { id: string }).id) : undefined);
+  const headset = $derived(open?.kind === "headset" ? s?.headsets.find((h) => h.address === (open as { id: string }).id) : undefined);
+  const side = $derived(!!device || !!headset || open?.kind === "settings");
+  const close = () => (open = null);
+  const ms = (n: number) => (prefersReducedMotion.current ? 0 : n);
 </script>
 
+<svelte:window onclick={() => (menu = false)} onkeydown={(e) => { if (e.key === "Escape") menu = false; }} />
+
 {#if s}
-  <main>
-    <section class="wall" aria-label="Equipos">
-      <header>
-        <div class="seen" role="radiogroup" aria-label="Quién puede encontrar este equipo">
-          <span class="cap">Me ven</span>
-          {#each views as [v, label] (v)}
-            <button role="radio" aria-checked={s.me.visibility === v} class={{ on: s.me.visibility === v }}
-              title={v === "everyone" ? "Durante diez minutos" : undefined}
-              onclick={() => run(bridge.setVisibility(v))}>{label}</button>
-          {/each}
+  <main class={{ side }}>
+    <div class="view">
+      <header data-tauri-drag-region>
+        <div class="who">
+          <button class="btn" aria-haspopup="menu" aria-expanded={menu} onclick={(e) => { e.stopPropagation(); menu = !menu; }}>
+            <Icon name={view.icon} size={17} />{narrow.current ? view.title : `Visible para ${view.id === "hidden" ? "nadie" : view.title.toLowerCase()}`}<Icon name="caret-down" size={11} />
+          </button>
+          {#if menu}
+            <div class="menu" role="menu" transition:scale={{ start: .94, duration: ms(160), easing: cubicOut }}>
+              {#each views as v (v.id)}
+                <button role="menuitemradio" aria-checked={v.id === view.id} onclick={() => run(bridge.setVisibility(v.id))}>
+                  <Icon name={v.icon} size={20} /><span><strong>{v.title}</strong><span class="soft">{v.note}</span></span>
+                  {#if v.id === view.id}<Icon name="check" size={15} />{/if}
+                </button>
+              {/each}
+            </div>
+          {/if}
         </div>
-        <div class="acts">
-          <button class="btn" onclick={() => (sheet = { kind: "settings" })}>Ajustes</button>
-          <button class="btn main" onclick={() => (sheet = { kind: "pair" })}>Añadir equipo</button>
+        {#if bridge.demo}<p class="demo">Demo con equipos simulados</p>{/if}
+        <div class="right">
+          <button class="btn main" onclick={() => (open = { kind: "pair" })}><Icon name="plus" size={14} />Añadir</button>
+          <button class="btn round" aria-label="Ajustes de este equipo" onclick={() => (open = open?.kind === "settings" ? null : { kind: "settings" })}><Icon name="gear-six" size={19} /></button>
         </div>
       </header>
 
-      <div class="scene">
+      <section class="stage" aria-label="Equipos" bind:clientWidth={w} bind:clientHeight={h} style="--k:{k}">
         <div class="row">
-          {#each shelf as item (item.key)}
-            <div class="slot" animate:flip={{ duration: 520, easing: cubicInOut }}>
+          {#each row as item (item.key)}
+            <div class={["slot", { top: item.headset && dragging === item.headset }]} style="width:{wide[item.form] * k}px" animate:flip={{ duration: ms(620), easing: cubicInOut }}
+              in:scale={{ duration: ms(500), start: .8, easing: cubicOut }}>
               {#if item.headset}
                 <HeadsetView headset={item.headset} place={nameOf(item.headset.on)}
-                  onopen={() => (sheet = { kind: "headset", address: item.headset!.address })}
-                  ondrag={(x, y) => { dragging = item.headset!; const id = deviceAt(x, y); over = id && item.headset!.known.includes(id) ? id : null; }}
+                  onopen={() => (open = { kind: "headset", id: item.headset!.address })}
+                  ondrag={(x, y) => { dragging = item.headset!; const id = deviceAt(x, y); over = id && id !== item.headset!.on && item.headset!.known.includes(id) ? id : null; }}
                   ondrop={(x, y) => dropHeadset(item.headset!, x, y)} />
               {:else}
-                <DeviceView device={item.device} me={s.me} over={over === item.key}
+                <DeviceView device={item.device} me={s.me} over={over === item.key} chosen={device?.id === item.key}
                   dim={dragging !== null && (dragging === "files" ? !item.device?.online : !dragging.known.includes(item.key))}
-                  hint={dragging === "files" ? "Enviar aquí" : "Escuchar aquí"}
-                  transfer={s.transfers.find((t) => t.device === item.key && (t.state === "active" || t.state === "waiting"))}
-                  onopen={() => (sheet = item.device ? { kind: "device", id: item.key } : { kind: "settings" })} />
+                  hint={dragging === "files" ? "Enviar aquí" : "Escuchar aquí"} icon={dragging === "files" ? "arrow-down" : ""}
+                  transfers={s.transfers.filter((t) => t.device === item.key)}
+                  onopen={() => (open = item.device ? { kind: "device", id: item.key } : { kind: "settings" })} />
               {/if}
             </div>
           {/each}
           {#if !s.devices.length}
-            <button class="ghost" onclick={() => (sheet = { kind: "pair" })}>
-              <span class="outline"></span>
-              <strong>Añade tu primer equipo</strong>
-              <span class="soft">Abre Nexo en el otro equipo, en la misma red</span>
-            </button>
+            <div class="hello">
+              <h1>Trae aquí tus otros equipos</h1>
+              <p class="soft">Instala Nexo en ellos y conéctalos a la misma red. Podrás pasarles archivos, copiar en uno y pegar en otro, y turnarte los cascos.</p>
+              <button class="btn main big" onclick={() => (open = { kind: "pair" })}><Icon name="plus" size={15} />Añadir equipo</button>
+            </div>
           {/if}
         </div>
-      </div>
-      <div class="board"></div>
-    </section>
+      </section>
 
-    <section class="cabinet">
-      <Clips clips={s.clips} on={s.me.clipboard} {nameOf} me={s.me.id} {run} />
-      <Transfers transfers={s.transfers} {run} />
-    </section>
-    {#if bridge.demo}<p class="demo">Demostración con equipos simulados. Suelta un archivo sobre un equipo o arrastra los cascos.</p>{/if}
+      <Recent {s} {run} />
+      {#if bridge.demo}<p class="demo end">Demo con equipos simulados</p>{/if}
+    </div>
+
+    {#if device}<DevicePanel {device} {run} {close} {say} />
+    {:else if headset}<HeadsetPanel {headset} all={[s.me, ...s.devices.filter((d) => d.trusted)]} me={s.me.id} {close} move={moveHeadset} />
+    {:else if open?.kind === "settings"}<SettingsPanel me={s.me} {run} {close} />{/if}
   </main>
 
-  {#if current}<DeviceSheet device={current} {run} close={() => (sheet = null)} {say} />{/if}
-  {#if sheet?.kind === "pair"}<PairSheet {s} {run} close={() => (sheet = null)} />{/if}
-  {#if sheet?.kind === "settings"}<SettingsSheet me={s.me} {run} close={() => (sheet = null)} />{/if}
-  {#if headset}
-    <HeadsetSheet {headset} place={nameOf(headset.on)} close={() => (sheet = null)} move={moveHeadset}
-      targets={[s.me, ...s.devices].filter((d) => headset.known.includes(d.id) && d.id !== headset.on)} />
-  {/if}
+  {#if open?.kind === "pair"}<PairSheet {s} {run} {close} />{/if}
   <Prompts prompts={s.prompts} me={s.me} {run} />
-  {#if toast}<div class="toast" role="status">{toast}</div>{/if}
+  {#if thrown}{#key thrown.key}<div class="thrown" style="left:{thrown.x}px;top:{thrown.y}px" {@attach falling}><FileIcon title={thrown.title} files={thrown.files} /></div>{/key}{/if}
+  {#if toast}<div class="toast" role="status" transition:fly={{ y: 24, duration: ms(300) }}><Icon name={toast.bad ? "warning-circle" : "check"} size={16} />{toast.text}</div>{/if}
 {/if}
 
 <style>
-  main { height: 100%; display: grid; grid-template-rows: minmax(330px, 58%) minmax(0, 1fr) auto; }
-  .wall { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: radial-gradient(120% 90% at 30% 10%, var(--wall), var(--wall2)); }
-  header { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center; padding: 16px 22px 0; }
-  .seen { display: flex; align-items: center; gap: 2px; }
-  .cap { margin-right: 8px; color: var(--soft); }
-  .seen button { min-height: 34px; padding: 0 11px; border-radius: 9px; font-weight: 550; color: var(--soft); }
-  .seen button:hover { color: var(--ink); }
-  .seen button.on { background: var(--ink); color: var(--wall); }
-  .acts { display: flex; gap: 8px; }
+  main { position: relative; height: 100%; overflow: hidden;
+    background: radial-gradient(62% 58% at 50% 30%, var(--lit), transparent), linear-gradient(var(--bg) 26%, var(--floor) 45%, var(--bg) 74%); }
+  .view { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; transition: padding .42s var(--out); }
+  @media (min-width: 701px) { .side .view { padding-right: 352px; } }
 
-  .scene { overflow: auto hidden; display: flex; scrollbar-width: none; }
-  .row { display: flex; align-items: flex-end; gap: clamp(20px, 3.6vw, 52px); margin: auto auto 0; padding: 12px 34px 0; }
-  .slot { flex: none; }
-  /* La balda: canto iluminado y labio en sombra. */
-  .board { height: 30px; background: linear-gradient(var(--edge) 0 12px, var(--lip) 12px); box-shadow: 0 10px 18px -8px var(--shade); z-index: 1; }
+  header { position: relative; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px 0 16px; min-height: 52px; }
+  :global([data-os="macos"]) header { padding-left: 86px; }
+  .right { display: flex; gap: 8px; }
+  .demo { position: absolute; left: 50%; translate: -50% 0; font-size: 12.5px; color: var(--soft); white-space: nowrap; pointer-events: none; }
+  .end { display: none; }
+  .who { position: relative; }
+  .menu { position: absolute; top: calc(100% + 8px); left: 0; width: 312px; padding: 6px; border-radius: 20px; background: var(--glass); -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--float); transform-origin: 20% 0; }
+  .menu button { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border-radius: 14px; text-align: left; }
+  .menu button:hover { background: var(--fill); }
+  .menu span { display: grid; }
+  .menu strong { font-weight: 590; }
+  .menu .soft { font-size: 12.5px; }
+  .menu [aria-checked="true"] { color: var(--accent); }
 
-  .ghost { display: grid; justify-items: center; gap: 2px; padding: 0 12px; color: var(--ink); }
-  .ghost .outline { order: 3; width: 74px; height: 142px; margin-top: 14px; border: 2.5px dashed currentColor; border-bottom-width: 0; border-radius: 16px 16px 0 0; opacity: .45; }
+  .stage { position: relative; display: flex; overflow: auto hidden; scrollbar-width: none; }
+  .stage::-webkit-scrollbar { display: none; }
+  .row { display: flex; align-items: flex-end; gap: calc(46px * var(--k)); margin: auto; padding: 12px 36px 78px; }
+  .slot { flex: none; position: relative; transition: width .42s var(--out); }
+  .top { z-index: 9; }
 
-  .cabinet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: var(--cab); min-height: 0; }
-  .demo { padding: 8px 22px; font-size: 13px; color: var(--soft); border-top: 1px solid var(--rule); background: var(--cab); }
+  .hello { width: 330px; margin-left: 30px; align-self: center; display: grid; justify-items: start; gap: 12px; }
+  .hello h1 { font-size: 32px; line-height: 1.08; font-weight: 700; letter-spacing: -.028em; }
+  .hello p { font-size: 15px; }
+  .hello .btn { margin-top: 6px; }
 
-  .toast { position: fixed; left: 50%; bottom: 26px; translate: -50% 0; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 14px; background: var(--ink); color: var(--cab); font-weight: 550; z-index: 40; }
+  .thrown { position: fixed; z-index: 60; height: 74px; pointer-events: none; }
+  .toast { position: fixed; z-index: 70; left: 50%; bottom: 24px; translate: -50% 0; max-width: calc(100% - 32px); display: flex; align-items: center; gap: 9px; padding: 11px 18px 11px 14px; border-radius: 99px; background: var(--ink); color: var(--bg); font-weight: 560; box-shadow: 0 16px 40px -12px rgb(0 0 0 / .5); }
 
   @media (max-width: 700px) {
-    main { grid-template-rows: minmax(330px, 54%) minmax(0, 1fr) auto; }
-    header { padding: 12px 16px 0; }
-    .cap { display: none; }
-    .acts .btn { padding: 0 12px; }
-    .cabinet { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; overflow-y: auto; }
-    .seen { flex: 1 0 100%; }
-    .row { padding: 12px 20px 0; }
+    .view { display: block; overflow-y: auto; }
+    .stage { height: 348px; scroll-snap-type: x proximity; }
+    .slot { scroll-snap-align: center; }
+    .row { padding-inline: 24px; }
+    header .demo { display: none; }
+    .end { display: block; position: static; translate: none; text-align: center; padding: 0 0 26px; }
+    .hello { width: 250px; margin-left: 20px; }
+    .hello h1 { font-size: 25px; }
   }
 </style>

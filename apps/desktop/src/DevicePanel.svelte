@@ -1,0 +1,74 @@
+<script lang="ts">
+  import { slide } from "svelte/transition";
+  import { bridge } from "./lib/bridge";
+  import { platformName } from "./lib/format";
+  import type { Device, Prefs } from "./lib/types";
+  import Icon from "./Icon.svelte";
+  import Mini from "./Mini.svelte";
+  import Panel from "./Panel.svelte";
+  import Switch from "./Switch.svelte";
+
+  let { device: d, run, close, say }: {
+    device: Device; run: (p: Promise<unknown>) => Promise<boolean>; close: () => void; say: (t: string) => void;
+  } = $props();
+  let url = $state("");
+  let linking = $state(false);
+  let sure = $state(false);
+  const set = (p: Partial<Prefs>) => run(bridge.setPrefs(d.id, { ...d.prefs, ...p }));
+  const sub = $derived([platformName[d.platform], !d.online ? "desconectado" : d.battery != null ? `${d.battery} % de batería` : ""].filter(Boolean).join(", "));
+
+  async function open(e: SubmitEvent) {
+    e.preventDefault();
+    const target = /^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
+    if (await run(bridge.openUrl(d.id, target))) { say(`Abierto en ${d.name}`); close(); }
+  }
+</script>
+
+<Panel title={d.name} {sub} {close}>
+  {#snippet art()}<Mini {d} size={d.form === "phone" ? 132 : 122} />{/snippet}
+  <div class="send">
+  <h2>Enviar</h2>
+  <div class="acts">
+    <button disabled={!d.online} onclick={() => run(bridge.pickAndSend(d.id, false))}><Icon name="file" size={22} />Archivos</button>
+    <button disabled={!d.online} onclick={() => run(bridge.pickAndSend(d.id, true))}><Icon name="folder-simple" size={22} />Carpeta</button>
+    {#if d.trusted}<button disabled={!d.online} aria-expanded={linking} class={{ on: linking }} onclick={() => (linking = !linking)}><Icon name="link-simple" size={22} />Enlace</button>{/if}
+  </div>
+  </div>
+  {#if linking}
+    <form onsubmit={open} transition:slide={{ duration: 200 }}>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input class="field" id="url" bind:value={url} placeholder="Pega un enlace" autocomplete="off" spellcheck="false" aria-label="Enlace para abrir en {d.name}" autofocus />
+      <button class="btn main" disabled={!d.online || !url.trim()}>Abrir allí</button>
+    </form>
+  {/if}
+  {#if d.trusted}
+    <div class="group">
+      <Switch label="Compartir lo que copio" on={d.prefs.clipboard} set={(clipboard) => set({ clipboard })} />
+      <Switch label="Aceptar sus archivos" note="Sin preguntar cada vez" on={d.prefs.autoAccept} set={(autoAccept) => set({ autoAccept })} />
+      <Switch label="Turnarse los cascos" note="Nunca durante una llamada" on={d.prefs.headsets} set={(headsets) => set({ headsets })} />
+    </div>
+    <button class={["btn bad big", { sure }]} onclick={() => { if (!sure) { sure = true; return; } void run(bridge.forget(d.id)); close(); }}>
+      {sure ? `Sí, olvidar ${d.name}` : "Olvidar este equipo"}
+    </button>
+  {:else}
+    <button class="btn main big" onclick={() => { run(bridge.pair(d.id)); close(); }}>Emparejar</button>
+    <p class="soft note">Sin emparejar puedes enviarle archivos, y tendrá que aceptarlos.</p>
+  {/if}
+</Panel>
+
+<style>
+  .send { flex: none; }
+  h2 { margin: 0 0 7px 6px; font-size: 13px; font-weight: 580; letter-spacing: 0; color: var(--soft); }
+  .acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; flex: none; }
+  .acts button { display: grid; justify-items: center; align-content: center; gap: 6px; height: 74px; border-radius: 16px; background: var(--fill); font-size: 13px; font-weight: 560; transition: background .15s, scale .2s var(--out); }
+  .acts button:hover { background: var(--fill2); }
+  .acts button:active { scale: .965; }
+  .acts button.on { background: var(--accent); color: var(--on-accent); }
+  .acts button:disabled { opacity: .4; }
+  form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; flex: none; }
+  form .btn { min-height: 40px; }
+  .btn.big { flex: none; }
+  .bad { margin-top: auto; }
+  .bad.sure { background: var(--bad); color: var(--card); }
+  .note { text-align: center; font-size: 13px; padding: 0 12px; }
+</style>

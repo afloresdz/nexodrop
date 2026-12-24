@@ -7,10 +7,12 @@ use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
 use nexo_core::{DeviceId, DevicePrefs, Event, Nexo, Options, PromptKind, Snapshot, Visibility};
 use tauri::{
-    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, RunEvent, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    image::Image,
     ipc::Response,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    window::Color,
 };
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_notification::NotificationExt;
@@ -173,18 +175,51 @@ fn show(app: &AppHandle) {
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
         .title("Nexo")
         .inner_size(1080.0, 720.0)
-        .min_inner_size(380.0, 560.0)
-        .build();
-    if let Err(e) = window {
-        tracing::error!("no se pudo abrir la ventana: {e}");
+        .min_inner_size(380.0, 560.0);
+    // En el Mac la interfaz llega hasta arriba y los botones de ventana flotan encima.
+    #[cfg(target_os = "macos")]
+    let window = window
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(19.0, 28.0));
+    match window.build() {
+        Ok(w) => {
+            paint(&w);
+            let same = w.clone();
+            w.on_window_event(move |e| {
+                if let WindowEvent::ThemeChanged(_) = e {
+                    paint(&same);
+                }
+            });
+        }
+        Err(e) => tracing::error!("no se pudo abrir la ventana: {e}"),
+    }
+}
+
+/// Da a la ventana el color de fondo de la interfaz: ni destello blanco al abrir en modo
+/// oscuro ni, en Windows 11, una barra de título de otro color.
+fn paint(w: &WebviewWindow) {
+    let dark = w.theme().is_ok_and(|t| t == Theme::Dark);
+    let (r, g, b) = if dark { (0x0c, 0x0c, 0x0e) } else { (0xed, 0xed, 0xef) };
+    let _ = w.set_background_color(Some(Color(r, g, b, 255)));
+    #[cfg(windows)]
+    if let Ok(hwnd) = w.hwnd() {
+        use windows::Win32::{Foundation::HWND, Graphics::Dwm::{DWMWA_CAPTION_COLOR, DwmSetWindowAttribute}};
+        let color = u32::from_le_bytes([r, g, b, 0]);
+        // SAFETY: la ventana está viva y el atributo es un COLORREF de cuatro bytes.
+        // En Windows 10 no existe y la llamada falla sin consecuencias.
+        let _ = unsafe { DwmSetWindowAttribute(HWND(hwnd.0), DWMWA_CAPTION_COLOR, (&raw const color).cast(), 4) };
     }
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Abrir Nexo", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
+    // La barra de menús del Mac tiñe ella misma una silueta; los demás usan el icono en color.
+    let icon = if cfg!(target_os = "macos") { include_bytes!("../icons/tray.png").as_slice() } else { include_bytes!("../icons/64x64.png") };
     TrayIconBuilder::with_id("nexo")
-        .icon(app.default_window_icon().cloned().expect("icono incluido"))
+        .icon(Image::from_bytes(icon)?)
+        .icon_as_template(cfg!(target_os = "macos"))
         .tooltip("Nexo")
         .menu(&Menu::with_items(app, &[&open, &quit])?)
         .show_menu_on_left_click(false)

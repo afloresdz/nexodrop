@@ -10,6 +10,7 @@
     "tauri": "tauri"
   },
   "devDependencies": {
+    "@phosphor-icons/core": "^2.1.1",
     "@sveltejs/ts-content-mapper": "^0.2.2",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tauri-apps/cli": "^2.13.1",
@@ -21,7 +22,6 @@
     "vite-plugin-singlefile": "^2.3.4"
   },
   "dependencies": {
-    "@fontsource-variable/mona-sans": "^5.3.1",
     "@tauri-apps/api": "^2.13.0"
   }
 }

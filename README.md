@@ -2,6 +2,11 @@
 
 Archivos, portapapeles y cascos compartidos entre Mac, Windows y, más adelante, Android e iPhone. Sin cuentas ni nube.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/oscuro.webp">
+  <img src="docs/img/claro.webp" alt="Ventana de Nexo: portátil, ordenador, cascos y dos móviles en fila, con un envío en marcha en la pantalla del ordenador y, debajo, tarjetas con lo copiado y lo recibido">
+</picture>
+
 - [Qué se puede hacer en cada sistema](docs/ANALISIS.md)
 - [Arquitectura y seguridad](docs/ARQUITECTURA.md)
 
@@ -21,6 +26,10 @@ Instalador para el sistema en el que estés:
 cd apps/desktop
 npm run tauri build
 ```
+
+Para Mac y Windows a la vez: en GitHub, Actions → Instaladores → Run workflow. No van firmados por un desarrollador
+registrado, así que la primera vez hay que autorizarlos: en el Mac, en Ajustes del Sistema → Privacidad y seguridad; en
+Windows, «Más información» → «Ejecutar de todas formas».
 
 Solo la interfaz, con equipos simulados: `npm run dev` y abre http://localhost:5199.
 

@@ -14,10 +14,10 @@ export function percent(t: Transfer): number {
 }
 
 export function left(t: Transfer): string {
-  if (!t.rate) return "calculando";
+  if (!t.rate) return "";
   const s = Math.ceil((t.size - t.done) / t.rate);
-  if (s < 60) return `quedan ${s} s`;
-  return s < 3600 ? `quedan ${Math.ceil(s / 60)} min` : `quedan ${nf.format(s / 3600)} h`;
+  if (s < 60) return `${s} s`;
+  return s < 3600 ? `${Math.ceil(s / 60)} min` : `${nf.format(s / 3600)} h`;
 }
 
 export function ago(at: number, now: number): string {
@@ -31,15 +31,5 @@ export const platformName: Record<Platform, string> = {
   macos: "macOS", windows: "Windows", linux: "Linux", ios: "iOS", android: "Android", unknown: "Otro",
 };
 
-/** Cada equipo tiene su color: el de su pantalla, sus copias y sus envíos. */
-const looks: [string, string][] = [
-  ["#2438f0", "#7fa4ff"], ["#0a8f86", "#8fe6cf"], ["#d3264f", "#ff9fb2"],
-  ["#e08a00", "#ffd76b"], ["#7a2fd0", "#d3a8ff"], ["#1f7a3d", "#b6e37c"],
-];
-/** Reparte por orden de llegada para que dos equipos a la vista no coincidan. */
-const given = new Map<string, number>();
-export function look(id: string): string {
-  if (!given.has(id)) given.set(id, given.size);
-  const [a, b] = looks[given.get(id)! % looks.length]!;
-  return `--c:${a};--c2:${b}`;
-}
+export const extension = (name: string) => /\.([a-z0-9]{1,5})$/i.exec(name)?.[1]?.toLowerCase() ?? "";
+export const live = (t: Transfer) => t.state === "active" || t.state === "waiting";

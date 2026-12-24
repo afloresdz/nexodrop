@@ -1,3 +1,4 @@
+import { picture } from "./art";
 import type { Bridge, Device, Snapshot, Transfer } from "./types";
 
 /** Motor simulado: la interfaz completa sin red, para el navegador y para diseñar. */
@@ -17,16 +18,24 @@ export function demoBridge(): Bridge {
     ],
     headsets: [{ address: "AC:80:0A:11:22:33", name: "WH-1000XM5", battery: 70, on: "b2pc", known: ["a1mac", "b2pc", "c7and"], moving: false }],
     transfers: [
-      { id: 2, device: "b2pc", deviceName: "Torre", outgoing: true, title: "Montaje final.mov", files: 1, size: 3.8e9, done: 1.2e9, rate: 1.12e8, state: "active", error: null, paths: [] },
-      { id: 1, device: "c7and", deviceName: "Pixel 10", outgoing: false, title: "Fotos de Cádiz", files: 48, size: 2.14e8, done: 2.14e8, rate: 0, state: "done", error: null, paths: ["x"] },
+      { id: 2, at: now - 11e3, device: "b2pc", deviceName: "Torre", outgoing: true, title: "Montaje final.mov", files: 1, size: 3.8e9, done: 1.2e9, rate: 1.12e8, state: "active", error: null, paths: [] },
+      { id: 1, at: now - 26 * 60e3, device: "c7and", deviceName: "Pixel 10", outgoing: false, title: "Fotos de Cádiz", files: 48, size: 2.14e8, done: 2.14e8, rate: 0, state: "done", error: null, paths: ["x"] },
     ],
     clips: [
       { id: 13, origin: "b2pc", at: now - 40e3, image: null, text: "https://doc.rust-lang.org/book/ch16-00-concurrency.html" },
+      { id: 14, origin: "d5ios", at: now - 6 * 60e3, image: [2400, 1520], text: "" },
       { id: 12, origin: "c7and", at: now - 9 * 60e3, image: null, text: "Calle Sagasta 14, 3.º B. El portero está hasta las ocho." },
       { id: 11, origin: "a1mac", at: now - 42 * 60e3, image: null, text: "ffmpeg -i entrada.mov -c:v libx265 -crf 22 salida.mp4" },
     ],
     prompts: [],
   };
+  // Escenas sueltas para diseñar y revisar: #vacio, #pide, #sin-conexion.
+  if (location.hash === "#vacio") Object.assign(s, { devices: [], headsets: [], clips: [], transfers: [] });
+  if (location.hash === "#sin-conexion") s.devices.forEach((d, i) => (d.online = i === 0));
+  if (location.hash === "#pide") s.prompts.push({
+    id: 90, device: "g8win", deviceName: "Portátil de Lucía", platform: "windows", form: "laptop", trusted: false,
+    kind: { type: "files", title: "Presupuesto reforma.pdf", files: 3, size: 1.86e7 },
+  });
   let emit = (_: Snapshot) => {};
   const push = () => emit(structuredClone(s));
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -45,7 +54,7 @@ export function demoBridge(): Bridge {
 
   const start = (device: string, title: string, files: number, size: number) => {
     const t: Transfer = {
-      id: ++seq, device, deviceName: find(device)?.name ?? "", outgoing: true, title, files, size,
+      id: ++seq, at: Date.now(), device, deviceName: find(device)?.name ?? "", outgoing: true, title, files, size,
       done: 0, rate: 0, state: "waiting", error: null, paths: [],
     };
     s.transfers.unshift(t);
@@ -133,7 +142,7 @@ export function demoBridge(): Bridge {
       push();
     },
     async clearClips() { s.clips = []; push(); },
-    async clipImage() { return null; },
+    async clipImage() { return picture("fondo-5"); },
     async openUrl() { await wait(200); },
     async addresses() { return ["192.168.1.24:47821"]; },
   };

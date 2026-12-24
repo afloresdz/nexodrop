@@ -17,7 +17,7 @@ export interface Headset {
   on: string | null; known: string[]; moving: boolean;
 }
 export interface Transfer {
-  id: number; device: string; deviceName: string; outgoing: boolean; title: string;
+  id: number; at: number; device: string; deviceName: string; outgoing: boolean; title: string;
   files: number; size: number; done: number; rate: number;
   state: "waiting" | "active" | "done" | "declined" | "cancelled" | "failed";
   error: string | null; paths: string[];

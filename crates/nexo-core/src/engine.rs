@@ -1119,7 +1119,7 @@ fn clip_view(clip: &Clip, at: u64) -> ClipView {
     ClipView { id: clip.id, origin: clip.origin, at, image, text }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 

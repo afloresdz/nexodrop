@@ -20,7 +20,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    engine::{Event, Nexo, State},
+    engine::{Event, Nexo, State, now_ms},
     error::{Error, Result},
     files::{self, Source},
     identity::DeviceId,
@@ -37,6 +37,7 @@ const CANCELLED: VarInt = VarInt::from_u32(7);
 
 pub(crate) struct Transfer {
     id: u64,
+    at: u64,
     pub peer: DeviceId,
     outgoing: bool,
     title: String,
@@ -54,6 +55,7 @@ impl Transfer {
     pub fn view(&self, s: &State) -> TransferView {
         TransferView {
             id: self.id,
+            at: self.at,
             device: self.peer,
             device_name: s.name_of(self.peer),
             outgoing: self.outgoing,
@@ -318,7 +320,7 @@ impl Nexo {
             s.transfers.remove(i);
         }
         s.transfers.push(Transfer {
-            id, peer, outgoing, title, files, size, done: done.clone(), rate: 0, state, error: None,
+            id, at: now_ms(), peer, outgoing, title, files, size, done: done.clone(), rate: 0, state, error: None,
             cancel: cancel.clone(), paths: Vec::new(),
         });
         drop(s);
