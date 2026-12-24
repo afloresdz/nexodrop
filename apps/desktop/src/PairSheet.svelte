@@ -2,6 +2,7 @@
   import { onMount, untrack } from "svelte";
   import { scale, slide } from "svelte/transition";
   import { bridge } from "./lib/bridge";
+  import { drawing, fit } from "./lib/art";
   import { platformName } from "./lib/format";
   import type { Snapshot } from "./lib/types";
   import DeviceArt from "./DeviceArt.svelte";
@@ -40,11 +41,11 @@
     <button class="btn round x" onclick={() => el.close()} aria-label="Cerrar"><Icon name="x" size={14} /></button>
     <div class="radar">
       <span class="waves" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span class="self"><Mini d={s.me} size={s.me.form === "phone" ? 92 : 76} /></span>
+      <span class="self"><Mini d={s.me} size={fit(drawing(s.me), 160, 92)} /></span>
       <div class="found">
         {#each strangers as d (d.id)}
           <button disabled={busy} onclick={() => pair(bridge.pair(d.id))} in:scale={{ duration: 450, start: .5 }}>
-            <span class="pic" style="--art-w:auto;--art-h:{d.form === 'laptop' || d.form === 'desktop' ? 72 : 92}px"><DeviceArt {d} /></span>
+            <span class="pic" style="--art-w:auto;--art-h:{fit(drawing(d), 118, 92)}px"><DeviceArt {d} /></span>
             <strong class="cut">{d.name}</strong><span class="soft">{platformName[d.platform]}</span>
           </button>
         {/each}

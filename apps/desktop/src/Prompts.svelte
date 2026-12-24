@@ -1,5 +1,6 @@
 <script lang="ts">
   import { bridge } from "./lib/bridge";
+  import { drawing, fit } from "./lib/art";
   import { bytes } from "./lib/format";
   import type { Me, Prompt } from "./lib/types";
   import DeviceArt from "./DeviceArt.svelte";
@@ -17,9 +18,9 @@
     el.focus();
   });
   const answer = (ok: boolean) => run(bridge.answer(p!.id, ok));
-  const them = $derived(p && { id: p.device, form: p.form, platform: p.platform });
+  const them = $derived(p && { id: p.device, form: p.form, platform: p.platform, look: p.look });
   const code = $derived(p?.kind.type === "pair" ? p.kind.code : "");
-  const high = (form: string) => (form === "phone" ? 128 : form === "tablet" ? 118 : 104);
+  const high = (d: { look: string; form: Me["form"]; platform: Me["platform"] }) => fit(drawing(d), 176, 128);
 </script>
 
 {#if p && them}
@@ -29,8 +30,8 @@
       {#if p.kind.type === "pair"}
         <!-- En el dibujo del otro equipo no va el código: hay que mirarlo en el de verdad. -->
         <div class="duo" aria-hidden="true">
-          <span style="--art-w:auto;--art-h:{high(me.form)}px"><DeviceArt d={me}>{#snippet screen()}<b class={["num", { tall: me.form === "phone" || me.form === "tablet" }]}><u>{code.slice(0, 3)}</u> <u>{code.slice(3)}</u></b>{/snippet}</DeviceArt></span>
-          <span style="--art-w:auto;--art-h:{high(them.form)}px"><DeviceArt d={them}>{#snippet screen()}<b class="ask">?</b>{/snippet}</DeviceArt></span>
+          <span style="--art-w:auto;--art-h:{high(me)}px"><DeviceArt d={me}>{#snippet screen()}<b class={["num", { tall: me.form === "phone" || me.form === "tablet" }]}><u>{code.slice(0, 3)}</u> <u>{code.slice(3)}</u></b>{/snippet}</DeviceArt></span>
+          <span style="--art-w:auto;--art-h:{high(them)}px"><DeviceArt d={them}>{#snippet screen()}<b class="ask">?</b>{/snippet}</DeviceArt></span>
         </div>
         <h1 id="ask">¿Muestra {p.deviceName} el mismo código?</h1>
         <p class="code num" aria-label={code.split("").join(" ")}>{#each code as n, i (i)}<span class={{ gap: i === 3 }}>{n}</span>{/each}</p>
@@ -40,7 +41,7 @@
           <button class="btn big main" disabled={p.kind.answered} onclick={() => answer(true)}>{#if p.kind.answered}Esperando{:else}Es el mismo{/if}</button>
         </div>
       {:else}
-        <div class="gift" aria-hidden="true"><span class="from"><Mini d={them} size={high(p.form)} /></span><span class="file"><FileIcon title={p.kind.title} files={p.kind.files} /></span></div>
+        <div class="gift" aria-hidden="true"><span class="from"><Mini d={them} size={high(p)} /></span><span class="file"><FileIcon title={p.kind.title} files={p.kind.files} /></span></div>
         <h1 id="ask">{p.deviceName} quiere enviarte {p.kind.files > 1 ? `${p.kind.files} archivos` : "un archivo"}</h1>
         <p><strong>{p.kind.title}</strong><span class="soft num">, {bytes(p.kind.size)}</span></p>
         {#if !p.trusted}<p class="warn"><Icon name="warning-circle" size={17} />No está emparejado contigo. Acepta solo si lo esperabas.</p>{/if}

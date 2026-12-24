@@ -1,17 +1,17 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { artOf, look } from "./lib/art";
+  import { drawing, skin } from "./lib/art";
   import type { Form, Platform } from "./lib/types";
   import Shot from "./Shot.svelte";
 
   let { d, online = true, screen: over }: {
-    d: { id: string; form: Form; platform: Platform }; online?: boolean; screen?: Snippet;
+    d: { id: string; look: string; form: Form; platform: Platform }; online?: boolean; screen?: Snippet;
   } = $props();
 </script>
 
-<Shot name={artOf(d.form, d.platform)}>
+<Shot name={drawing(d)}>
   {#snippet screen()}
-    {#if online}<img src={look(d.id).wall} alt="" draggable="false" />{/if}
+    {#if online}<img src={skin(d.id).wall} alt="" draggable="false" />{/if}
     {@render over?.()}
   {/snippet}
 </Shot>

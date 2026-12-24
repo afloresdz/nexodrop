@@ -1,5 +1,6 @@
 <script lang="ts">
   import { bridge } from "./lib/bridge";
+  import { devices, drawing, fit } from "./lib/art";
   import type { Me } from "./lib/types";
   import Icon from "./Icon.svelte";
   import Mini from "./Mini.svelte";
@@ -7,11 +8,15 @@
   import Switch from "./Switch.svelte";
 
   let { me, run, close }: { me: Me; run: (p: Promise<unknown>) => Promise<boolean>; close: () => void } = $props();
+  const look = $derived({
+    id: me.id, shelves: devices, value: drawing(me), custom: me.customLook, note: "Así lo verán también tus otros equipos.",
+    pick: (look: string | null) => void run(bridge.setLook(me.id, look)),
+  });
   const rename = (e: Event) => run(bridge.setName((e.currentTarget as HTMLInputElement).value));
 </script>
 
-<Panel title="Este equipo" {close}>
-  {#snippet art()}<Mini d={me} size={me.form === "phone" ? 132 : 122} />{/snippet}
+<Panel title="Este equipo" {close} {look}>
+  {#snippet art()}<Mini d={me} size={fit(drawing(me), 290, 132)} />{/snippet}
   <label>Nombre con el que lo ven los demás<input class="field" id="name" value={me.name} maxlength="48" spellcheck="false" onchange={rename} /></label>
   <div class="group">
     <Switch label="Portapapeles compartido" note="Las contraseñas que tu gestor marca como secretas no salen de aquí" on={me.clipboard} set={(v) => run(bridge.setClipboard(v))} />

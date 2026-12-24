@@ -38,6 +38,9 @@ pub(crate) struct Trusted {
     pub name: String,
     pub platform: Platform,
     pub form: Form,
+    /// Familia que dice tener, y la que ha elegido la persona en este equipo.
+    pub look: String,
+    pub custom_look: Option<String>,
     pub prefs: DevicePrefs,
     /// Última dirección que funcionó: permite reconectar en redes que bloquean mDNS.
     pub last_addr: Option<SocketAddr>,
@@ -53,6 +56,12 @@ pub(crate) struct Settings {
     pub clipboard: bool,
     #[serde(default = "yes")]
     pub follow_audio: bool,
+    /// Aspecto elegido para este equipo; sin elegir, el que se detecte.
+    #[serde(default)]
+    pub look: Option<String>,
+    /// Aspecto elegido para cada par de cascos, por dirección.
+    #[serde(default)]
+    pub headset_looks: BTreeMap<String, String>,
     #[serde(default)]
     pub trusted: BTreeMap<DeviceId, Trusted>,
 }
@@ -82,6 +91,8 @@ impl Settings {
             visibility: Visibility::Trusted,
             clipboard: true,
             follow_audio: true,
+            look: None,
+            headset_looks: BTreeMap::new(),
             trusted: BTreeMap::new(),
         })
     }

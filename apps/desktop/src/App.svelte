@@ -4,9 +4,9 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { MediaQuery } from "svelte/reactivity";
   import { fly, scale } from "svelte/transition";
-  import { artOf, bodyRatio } from "./lib/art";
+  import { art, bodyRatio, cans, drawing } from "./lib/art";
   import { bridge } from "./lib/bridge";
-  import type { Device, Form, Headset, Snapshot, Visibility } from "./lib/types";
+  import type { Device, Headset, Snapshot, Visibility } from "./lib/types";
   import DevicePanel from "./DevicePanel.svelte";
   import DeviceView from "./DeviceView.svelte";
   import FileIcon from "./FileIcon.svelte";
@@ -78,35 +78,35 @@
     ], { duration: 560, easing: "cubic-bezier(.5, 0, .3, 1)", fill: "forwards" }).onfinish = () => (thrown = null);
   };
 
-  type Item = { key: string; device: Device | null; headset?: Headset; form: Form | "headset"; ratio: number };
+  type Item = { key: string; device: Device | null; headset?: Headset; w: number; ratio: number };
   /** Los cascos van justo detrás del equipo que los tiene; así, al cambiar, se deslizan. */
   const row = $derived.by<Item[]>(() => {
     if (!s) return [];
     const items: Item[] = [];
-    const cans = (h: Headset) => items.push({ key: h.address, device: null, headset: h, form: "headset", ratio: bodyRatio("headphones") });
+    const size = (name: string) => ({ w: art[name]!.w, ratio: bodyRatio(name) });
+    const wear = (h: Headset) => items.push({ key: h.address, device: null, headset: h, ...size(cans(h)) });
     const add = (device: Device | null, d: Snapshot["me"] | Device) => {
-      items.push({ key: d.id, device, form: d.form, ratio: bodyRatio(artOf(d.form, d.platform)) });
-      for (const h of s!.headsets) if (h.on === d.id) cans(h);
+      items.push({ key: d.id, device, ...size(drawing(d)) });
+      for (const h of s!.headsets) if (h.on === d.id) wear(h);
     };
     add(null, s.me);
     for (const d of s.devices) add(d, d);
-    for (const h of s.headsets) if (!items.some((i) => i.headset === h)) cans(h);
+    for (const h of s.headsets) if (!items.some((i) => i.headset === h)) wear(h);
     return items;
   });
 
   // La foto de familia se encuadra sola: todos los equipos, lo más grandes que quepan.
-  const wide = { laptop: 344, desktop: 372, tablet: 172, phone: 100, headset: 152 };
   const GAP = 46, CAPTION = 84;
   let w = $state(1000), h = $state(400);
   const narrow = new MediaQuery("max-width: 700px");
   const k = $derived.by(() => {
     if (!row.length) return 1;
     const extra = s?.devices.length ? 0 : 360;
-    const width = row.reduce((n, i) => n + wide[i.form], 0) + GAP * (row.length - 1) + extra;
-    const height = Math.max(...row.map((i) => wide[i.form] / i.ratio));
+    const width = row.reduce((n, i) => n + i.w, 0) + GAP * (row.length - 1) + extra;
+    const height = Math.max(...row.map((i) => i.w / i.ratio));
     const tall = (h - CAPTION - 16) / height;
     // En un móvil la fila se desliza: manda el alto, sin que un equipo llene la pantalla.
-    if (narrow.current) return Math.min(tall, (w * .74) / Math.max(...row.map((i) => wide[i.form])));
+    if (narrow.current) return Math.min(tall, (w * .74) / Math.max(...row.map((i) => i.w)));
     return Math.min(1.32, Math.max(.5, Math.min((w - 72) / width, tall)));
   });
 
@@ -165,7 +165,7 @@
       <section class="stage" aria-label="Equipos" bind:clientWidth={w} bind:clientHeight={h} style="--k:{k}">
         <div class="row">
           {#each row as item (item.key)}
-            <div class={["slot", { top: item.headset && dragging === item.headset }]} style="width:{wide[item.form] * k}px" animate:flip={{ duration: ms(620), easing: cubicInOut }}
+            <div class={["slot", { top: item.headset && dragging === item.headset }]} style="width:{item.w * k}px" animate:flip={{ duration: ms(620), easing: cubicInOut }}
               in:scale={{ duration: ms(500), start: .8, easing: cubicOut }}>
               {#if item.headset}
                 <HeadsetView headset={item.headset} place={nameOf(item.headset.on)}
@@ -195,8 +195,8 @@
       {#if bridge.demo}<p class="demo end">Demo con equipos simulados</p>{/if}
     </div>
 
-    {#if device}<DevicePanel {device} {run} {close} {say} />
-    {:else if headset}<HeadsetPanel {headset} all={[s.me, ...s.devices.filter((d) => d.trusted)]} me={s.me.id} {close} move={moveHeadset} />
+    {#if device}{#key device.id}<DevicePanel {device} {run} {close} {say} />{/key}
+    {:else if headset}{#key headset.address}<HeadsetPanel {headset} {run} all={[s.me, ...s.devices.filter((d) => d.trusted)]} me={s.me.id} {close} move={moveHeadset} />{/key}
     {:else if open?.kind === "settings"}<SettingsPanel me={s.me} {run} {close} />{/if}
   </main>
 

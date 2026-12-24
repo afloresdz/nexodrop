@@ -8,15 +8,15 @@ export function demoBridge(): Bridge {
   let seq = 100;
   const s: Snapshot = {
     me: {
-      id: "a1mac", name: "MacBook Pro", platform: "macos", form: "laptop", battery: 82, charging: false,
+      id: "a1mac", name: "MacBook Pro", platform: "macos", form: "laptop", look: "macbook-pro", customLook: false, battery: 82, charging: false,
       visibility: "trusted", clipboard: true, followAudio: true, downloads: "~/Descargas/Nexo", port: 47821, hasAudio: true,
     },
     devices: [
-      { id: "b2pc", name: "Torre", platform: "windows", form: "desktop", battery: null, charging: false, trusted: true, online: true, prefs },
-      { id: "c7and", name: "Pixel 10", platform: "android", form: "phone", battery: 64, charging: true, trusted: true, online: true, prefs },
-      { id: "d5ios", name: "iPhone", platform: "ios", form: "phone", battery: 41, charging: false, trusted: true, online: true, prefs: { ...prefs, headsets: false } },
+      { id: "b2pc", name: "Torre", platform: "windows", form: "desktop", look: "torre-pecera", customLook: false, battery: null, charging: false, trusted: true, online: true, prefs },
+      { id: "c7and", name: "Pixel 10", platform: "android", form: "phone", look: "pixel", customLook: false, battery: 64, charging: true, trusted: true, online: true, prefs },
+      { id: "d5ios", name: "iPhone", platform: "ios", form: "phone", look: "iphone-17-pro", customLook: false, battery: 41, charging: false, trusted: true, online: true, prefs: { ...prefs, headsets: false } },
     ],
-    headsets: [{ address: "AC:80:0A:11:22:33", name: "WH-1000XM5", battery: 70, on: "b2pc", known: ["a1mac", "b2pc", "c7and"], moving: false }],
+    headsets: [{ address: "AC:80:0A:11:22:33", name: "WH-1000XM5", look: "sony-xm", customLook: false, battery: 70, on: "b2pc", known: ["a1mac", "b2pc", "c7and"], moving: false }],
     transfers: [
       { id: 2, at: now - 11e3, device: "b2pc", deviceName: "Torre", outgoing: true, title: "Montaje final.mov", files: 1, size: 3.8e9, done: 1.2e9, rate: 1.12e8, state: "active", error: null, paths: [] },
       { id: 1, at: now - 26 * 60e3, device: "c7and", deviceName: "Pixel 10", outgoing: false, title: "Fotos de Cádiz", files: 48, size: 2.14e8, done: 2.14e8, rate: 0, state: "done", error: null, paths: ["x"] },
@@ -33,9 +33,16 @@ export function demoBridge(): Bridge {
   if (location.hash === "#vacio") Object.assign(s, { devices: [], headsets: [], clips: [], transfers: [] });
   if (location.hash === "#sin-conexion") s.devices.forEach((d, i) => (d.online = i === 0));
   if (location.hash === "#pide") s.prompts.push({
-    id: 90, device: "g8win", deviceName: "Portátil de Lucía", platform: "windows", form: "laptop", trusted: false,
+    id: 90, device: "g8win", deviceName: "Portátil de Lucía", platform: "windows", form: "laptop", look: "", trusted: false,
     kind: { type: "files", title: "Presupuesto reforma.pdf", files: 3, size: 1.86e7 },
   });
+  // Lo que «detecta» cada aparato, para poder volver a ello.
+  const detected = new Map<string, string>();
+  const dress = (o: { look: string; customLook: boolean }, key: string, look: string | null) => {
+    if (!detected.has(key)) detected.set(key, o.look);
+    Object.assign(o, { look: look ?? detected.get(key), customLook: look !== null });
+    push();
+  };
   let emit = (_: Snapshot) => {};
   const push = () => emit(structuredClone(s));
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -66,7 +73,7 @@ export function demoBridge(): Bridge {
     if (!s.devices.includes(d)) s.devices.push(d);
     const id = ++seq;
     s.prompts.push({
-      id, device: d.id, deviceName: d.name, platform: d.platform, form: d.form, trusted: false,
+      id, device: d.id, deviceName: d.name, platform: d.platform, form: d.form, look: d.look, trusted: false,
       kind: { type: "pair", code: String(Math.floor(Math.random() * 1e6)).padStart(6, "0"), answered: false },
     });
     push();
@@ -109,7 +116,7 @@ export function demoBridge(): Bridge {
     async pair(id) { const d = find(id); if (d) await pairWith(d); },
     async pairAddress() {
       await wait(500);
-      await pairWith({ id: "e9lin", name: "Portátil de casa", platform: "linux", form: "laptop", battery: 58, charging: false, trusted: false, online: true, prefs });
+      await pairWith({ id: "e9lin", name: "Portátil de casa", platform: "linux", form: "laptop", look: "thinkpad", customLook: false, battery: 58, charging: false, trusted: false, online: true, prefs });
     },
     async forget(id) { s.devices = s.devices.filter((d) => d.id !== id); s.headsets.forEach((h) => { if (h.on === id) h.on = null; }); push(); },
     async setName(name) { s.me.name = name.trim() || s.me.name; push(); },
@@ -120,13 +127,15 @@ export function demoBridge(): Bridge {
       if (v !== "everyone") return;
       await wait(900);
       if (s.me.visibility === "everyone" && !find("f3tab")) {
-        s.devices.push({ id: "f3tab", name: "Galaxy Tab", platform: "android", form: "tablet", battery: null, charging: false, trusted: false, online: true, prefs });
+        s.devices.push({ id: "f3tab", name: "Galaxy Tab", platform: "android", form: "tablet", look: "galaxy-tab", customLook: false, battery: null, charging: false, trusted: false, online: true, prefs });
         push();
       }
     },
     async setClipboard(on) { s.me.clipboard = on; push(); },
     async setFollowAudio(on) { s.me.followAudio = on; push(); },
     async setPrefs(id, p) { const d = find(id); if (d) d.prefs = p; push(); },
+    async setLook(id, look) { const d = id === s.me.id ? s.me : find(id); if (d) dress(d, id, look); },
+    async setHeadsetLook(address, look) { const h = s.headsets.find((h) => h.address === address); if (h) dress(h, address, look); },
     async moveHeadset(address, to) {
       const h = s.headsets.find((h) => h.address === address);
       if (!h) return;

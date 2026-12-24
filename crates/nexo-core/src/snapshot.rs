@@ -29,6 +29,9 @@ pub struct Me {
     pub name: String,
     pub platform: Platform,
     pub form: Form,
+    /// Qué dibujo le corresponde y si lo ha elegido la persona.
+    pub look: String,
+    pub custom_look: bool,
     pub battery: Option<u8>,
     pub charging: bool,
     pub visibility: Visibility,
@@ -46,6 +49,9 @@ pub struct Device {
     pub name: String,
     pub platform: Platform,
     pub form: Form,
+    /// Qué dibujo le corresponde y si lo ha elegido la persona.
+    pub look: String,
+    pub custom_look: bool,
     pub battery: Option<u8>,
     pub charging: bool,
     pub trusted: bool,
@@ -58,6 +64,8 @@ pub struct Device {
 pub struct HeadsetView {
     pub address: String,
     pub name: String,
+    pub look: String,
+    pub custom_look: bool,
     pub battery: Option<u8>,
     /// Dónde están conectados ahora.
     pub on: Option<DeviceId>,
@@ -122,6 +130,7 @@ pub struct Prompt {
     pub device_name: String,
     pub platform: Platform,
     pub form: Form,
+    pub look: String,
     pub trusted: bool,
     pub kind: PromptKind,
 }

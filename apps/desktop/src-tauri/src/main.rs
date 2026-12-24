@@ -127,6 +127,16 @@ fn set_prefs(nexo: State<'_, Nexo>, device: DeviceId, prefs: DevicePrefs) -> Res
 }
 
 #[tauri::command]
+fn set_look(nexo: State<'_, Nexo>, device: DeviceId, look: Option<String>) -> Res {
+    nexo.set_look(device, look.as_deref()).map_err(text)
+}
+
+#[tauri::command]
+fn set_headset_look(nexo: State<'_, Nexo>, address: String, look: Option<String>) {
+    nexo.set_headset_look(&address, look.as_deref());
+}
+
+#[tauri::command]
 async fn move_headset(nexo: State<'_, Nexo>, address: String, to: DeviceId) -> Res {
     nexo.move_headset(&address, to).await.map_err(text)
 }
@@ -308,7 +318,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             snapshot, send, pick_and_send, pick_downloads, cancel, reveal, clear_transfers, answer, pair,
             pair_address, forget, set_name, set_visibility, set_clipboard, set_follow_audio, set_prefs,
-            move_headset, copy_again, clear_clips, clip_image, open_url, addresses
+            set_look, set_headset_look, move_headset, copy_again, clear_clips, clip_image, open_url, addresses
         ])
         .setup(move |app| {
             let paths = app.path();

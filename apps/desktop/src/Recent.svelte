@@ -4,7 +4,7 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { fly } from "svelte/transition";
   import { bridge } from "./lib/bridge";
-  import { look } from "./lib/art";
+  import { skin } from "./lib/art";
   import { ago, live } from "./lib/format";
   import type { Clip, Device, Me, Snapshot, Transfer } from "./lib/types";
   import ClipCard from "./ClipCard.svelte";
@@ -61,7 +61,7 @@
     <ul {@attach wheel}>
       {#each items as item (item.key)}
         <li animate:flip={{ duration: ms, easing: cubicOut }} in:fly={{ y: 14, duration: ms }}
-          style="--c:{look(item.clip?.origin ?? item.file!.device).color}">
+          style="--c:{skin(item.clip?.origin ?? item.file!.device).color}">
           {#if item.clip}<ClipCard clip={item.clip} from={who(item.clip.origin)} here={item.clip.origin === s.me.id} when={ago(item.clip.at, now)} {run} />
           {:else}<FileCard t={item.file!} from={who(item.file!.device)} when={ago(item.file!.at, now)} {run} />{/if}
         </li>

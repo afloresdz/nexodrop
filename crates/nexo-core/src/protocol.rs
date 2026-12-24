@@ -58,6 +58,8 @@ pub struct Status {
     pub name: String,
     pub platform: Platform,
     pub form: Form,
+    /// Familia del aparato («thinkpad», «pixel»…), para dibujarlo. Nunca el modelo exacto.
+    pub look: String,
     pub battery: Option<u8>,
     pub charging: bool,
     pub headsets: Vec<Headset>,

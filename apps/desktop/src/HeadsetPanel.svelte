@@ -1,18 +1,24 @@
 <script lang="ts">
+  import { cans, fit, headsets } from "./lib/art";
+  import { bridge } from "./lib/bridge";
   import type { Device, Headset, Me } from "./lib/types";
   import Icon from "./Icon.svelte";
   import Mini from "./Mini.svelte";
   import Panel from "./Panel.svelte";
   import Shot from "./Shot.svelte";
 
-  let { headset: h, all, me, move, close }: {
-    headset: Headset; all: (Me | Device)[]; me: string; move: (h: Headset, to: string) => void; close: () => void;
+  let { headset: h, all, me, run, move, close }: {
+    headset: Headset; all: (Me | Device)[]; me: string; run: (p: Promise<unknown>) => Promise<boolean>; move: (h: Headset, to: string) => void; close: () => void;
   } = $props();
+  const look = $derived({
+    id: h.address, shelves: headsets, value: cans(h), custom: h.customLook, note: "Solo cambia cómo los ves en este equipo.",
+    pick: (look: string | null) => void run(bridge.setHeadsetLook(h.address, look)),
+  });
   const usable = (d: Me | Device) => h.known.includes(d.id) && (!("online" in d) || d.online);
 </script>
 
-<Panel title={h.name} sub={h.battery != null ? `${h.battery} % de batería` : ""} {close}>
-  {#snippet art()}<span style="--art-w:auto;--art-h:132px"><Shot name="headphones" /></span>{/snippet}
+<Panel title={h.name} sub={h.battery != null ? `${h.battery} % de batería` : ""} {close} {look}>
+  {#snippet art()}<span style="--art-w:auto;--art-h:{fit(cans(h), 200, 132)}px"><Shot name={cans(h)} /></span>{/snippet}
   <div class="group">
     {#each all as d (d.id)}
       <button disabled={h.moving || !usable(d)} aria-pressed={h.on === d.id} onclick={() => { if (h.on !== d.id) move(h, d.id); }}>

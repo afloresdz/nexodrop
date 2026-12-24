@@ -111,6 +111,10 @@ async fn peer(name: &str) -> Peer {
 }
 
 async fn peer_with(name: &str, audio: Option<Arc<FakeAudio>>, discovery: bool) -> Peer {
+    peer_on(name, "", audio, discovery).await
+}
+
+async fn peer_on(name: &str, model: &str, audio: Option<Arc<FakeAudio>>, discovery: bool) -> Peer {
     let _ = tracing_subscriber::fmt().with_env_filter("nexo_core=debug").with_test_writer().try_init();
     let dir = tempfile::tempdir().unwrap();
     let clip = Arc::new(FakeClipboard::default());
@@ -121,7 +125,7 @@ async fn peer_with(name: &str, audio: Option<Arc<FakeAudio>>, discovery: bool) -
         port: 0,
         discovery,
     };
-    let host = Host { clipboard: Some(clip.clone()), audio: audio.map(|a| a as _), ..Default::default() };
+    let host = Host { model: model.into(), clipboard: Some(clip.clone()), audio: audio.map(|a| a as _), ..Default::default() };
     Peer { nexo: Nexo::start(options, host).await.unwrap(), dir, clip }
 }
 
@@ -481,6 +485,73 @@ async fn headphones_go_back_if_the_move_fails() {
     assert!(b.nexo.take_headset(MAC).await.is_err());
     assert_eq!(*air.holder.lock().unwrap(), Some("mac"));
     assert!(!b.nexo.snapshot().headsets[0].moving);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_device_is_drawn_as_what_it_is_until_someone_changes_it() {
+    let a = peer_on("Torre", "LENOVO ThinkPad X1 Carbon Gen 11 21HMCTO1WW", None, false).await;
+    let b = peer_on("Portátil", "Dell Inc. XPS XPS 13 9310", None, false).await;
+    pair(&a, &b).await;
+    let seen = |by: &Peer, who: &Peer| {
+        let id = who.nexo.id();
+        by.nexo.snapshot().devices.iter().find(|d| d.id == id).map(|d| (d.look.clone(), d.custom_look)).unwrap()
+    };
+    until("se conocen las familias", || seen(&b, &a).0 == "thinkpad" && seen(&a, &b).0 == "dell-xps").await;
+
+    // Lo que elijo para mi equipo lo ven los demás, salvo quien haya elegido otra cosa.
+    a.nexo.set_look(a.nexo.id(), Some("torre-madera")).unwrap();
+    assert!(a.nexo.snapshot().me.custom_look);
+    until("llega el aspecto elegido", || seen(&b, &a) == ("torre-madera".into(), false)).await;
+    b.nexo.set_look(a.nexo.id(), Some("razer-blade")).unwrap();
+    assert_eq!(seen(&b, &a), ("razer-blade".into(), true));
+    assert_eq!(a.nexo.snapshot().me.look, "torre-madera");
+    b.nexo.set_look(a.nexo.id(), None).unwrap();
+    assert_eq!(seen(&b, &a), ("torre-madera".into(), false));
+    a.nexo.set_look(a.nexo.id(), None).unwrap();
+    until("vuelve al detectado", || seen(&b, &a).0 == "thinkpad").await;
+    assert!(b.nexo.set_look("09".repeat(32).parse().unwrap(), None).is_err());
+}
+
+/// Los guardados coinciden a menudo: al emparejar, al cambiar de red, al tocar un ajuste.
+#[tokio::test(flavor = "multi_thread")]
+async fn saves_at_the_same_time_lose_nothing() {
+    let a = peer("Ana").await;
+    std::thread::scope(|s| {
+        for t in 0..8 {
+            let nexo = a.nexo.clone();
+            s.spawn(move || (0..12).for_each(|i| nexo.set_headset_look(&format!("{t}-{i}"), Some("beats"))));
+        }
+    });
+    let raw = std::fs::read(a.dir.path().join("datos/settings.json")).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&raw).expect("el archivo está entero");
+    assert_eq!(saved["headset_looks"].as_object().unwrap().len(), 96);
+}
+
+/// La ventana da órdenes desde su propio hilo, que no tiene runtime.
+#[tokio::test(flavor = "multi_thread")]
+async fn orders_work_from_any_thread() {
+    let (a, b) = (peer("Ana").await, peer("Berta").await);
+    pair(&a, &b).await;
+    let (nexo, other) = (a.nexo.clone(), b.nexo.id());
+    std::thread::spawn(move || {
+        nexo.set_name("Ana María");
+        nexo.set_look(nexo.id(), Some("thinkpad")).unwrap();
+        nexo.set_look(other, Some("pixel")).unwrap();
+        nexo.set_headset_look("AC:80:0A:11:22:33", Some("beats"));
+        nexo.set_visibility(Visibility::Hidden);
+        nexo.set_clipboard(false);
+        nexo.set_follow_audio(false);
+        nexo.set_prefs(other, DevicePrefs::default()).unwrap();
+        nexo.answer(1, true);
+        nexo.cancel(1);
+        nexo.clear_transfers();
+        nexo.clear_clips();
+    })
+    .join()
+    .expect("ninguna orden depende del hilo");
+    let id = a.nexo.id();
+    let renamed = || b.nexo.snapshot().devices.iter().any(|d| d.id == id && d.name == "Ana María" && d.look == "thinkpad");
+    until("el otro equipo se entera", renamed).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

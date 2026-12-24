@@ -14,6 +14,8 @@ use nexo_core::{AudioRouter, Clipboard, Form, Host};
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod clipboard;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod model;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -25,12 +27,36 @@ mod windows;
 /// un bucle de eventos en marcha (la app lo tiene; una herramienta de consola, no).
 pub fn host(audio: bool) -> Host {
     let battery = battery();
+    let Model { name: model, desktop } = model();
+    // Una batería puede ser la de un SAI: si el fabricante dice que es de sobremesa, lo es.
+    let laptop = battery.is_some() && !desktop;
     Host {
-        form: if battery.is_some() { Form::Laptop } else { Form::Desktop },
+        form: if laptop { Form::Laptop } else { Form::Desktop },
+        model,
         clipboard: clipboard(),
         audio: if audio { audio_router() } else { None },
         battery: battery.map(|_| Arc::new(self::battery) as _),
     }
+}
+
+/// Lo que el fabricante cuenta del equipo.
+#[derive(Default)]
+struct Model {
+    name: String,
+    /// El fabricante lo declara de sobremesa. Muchos dejan el dato sin rellenar.
+    desktop: bool,
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn model() -> Model {
+    let model = model::read();
+    tracing::info!("modelo: {:?}", model.name);
+    model
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+fn model() -> Model {
+    Model::default()
 }
 
 /// Nombre del equipo tal y como lo ha puesto la persona.

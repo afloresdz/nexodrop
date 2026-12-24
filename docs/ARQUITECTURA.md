@@ -45,19 +45,40 @@ nunca se sobrescribe nada. Los enlaces solo pueden ser `http` o `https`.
 
 ## Imágenes de la interfaz
 
-Los equipos son renders de Blender con un hueco en la pantalla: la app dibuja detrás el fondo, el progreso y los avisos.
-`art.json` guarda dónde cae ese hueco. Para rehacerlos hacen falta Python 3.13, `bpy==5.3.0`, `numpy` y `pillow`:
+Cada aparato se dibuja como es: 83 modelos propios de portátiles, torres, consolas, móviles, tabletas y cascos, inspirados
+en las familias más conocidas y sin logotipos. Son renders de Blender con un hueco en la pantalla; la app dibuja detrás
+el fondo, el progreso y los avisos.
+
+Qué dibujo toca lo decide `crates/nexo-core/src/catalog.rs` con lo que dice el sistema:
+
+| | De dónde sale |
+|---|---|
+| macOS | `product-name` del árbol de dispositivos o, en los Intel, `hw.model` |
+| Windows | Fabricante, familia, producto y tipo de caja de la BIOS, en el registro |
+| Linux | Los mismos datos, en `/sys/class/dmi/id` |
+| Cascos | Su nombre Bluetooth |
+
+- A los demás equipos solo les llega la familia («thinkpad»), nunca el modelo exacto, y solo si están emparejados.
+- Una torre montada por piezas no dice qué caja lleva: se propone una.
+- La persona puede elegir otro aspecto. El de su equipo lo ven los demás; el que elige para otro equipo o para unos
+  cascos se queda en el suyo.
+
+Para añadir un modelo: su descripción en `art/laptops.py`, `desktops.py`, `phones.py` o `headphones.py`, una regla en
+`catalog.rs` y su nombre en `apps/desktop/src/lib/art.ts`. Hacen falta Python 3.13, `bpy==5.3.0`, `numpy` y `pillow`.
+Sin nombres detrás, `render.py` los hace todos y tarda; `RES=.5` y 12 muestras bastan para un borrador.
 
 ```bash
-mkdir -p renders && python art/devices.py renders 128 | tee renders/log.txt
+mkdir -p renders && RES=.75 python art/render.py renders 48 thinkpad pixel | tee renders/modelos.log
 ```
 
 ```bash
 python art/wallpapers.py renders 40
 ```
 
+`export.py` rehace `art.json` con lo que encuentre en la carpeta, así que ahí tienen que estar todos los renders y sus registros.
+
 ```bash
-python art/export.py renders renders/log.txt apps/desktop/src/art
+python art/export.py renders apps/desktop/src/art
 ```
 
 El icono: `python art/icon.py icono.png 96` y, en `apps/desktop`, `npx tauri icon icono.png`.

@@ -3,6 +3,7 @@
 //! ([`Snapshot`]) y unas órdenes ([`Nexo`]).
 
 mod audio;
+mod catalog;
 mod clipboard;
 mod discovery;
 mod engine;

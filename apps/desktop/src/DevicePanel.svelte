@@ -2,6 +2,7 @@
   import { slide } from "svelte/transition";
   import { bridge } from "./lib/bridge";
   import { platformName } from "./lib/format";
+  import { devices, drawing, fit } from "./lib/art";
   import type { Device, Prefs } from "./lib/types";
   import Icon from "./Icon.svelte";
   import Mini from "./Mini.svelte";
@@ -17,6 +18,11 @@
   const set = (p: Partial<Prefs>) => run(bridge.setPrefs(d.id, { ...d.prefs, ...p }));
   const sub = $derived([platformName[d.platform], !d.online ? "desconectado" : d.battery != null ? `${d.battery} % de batería` : ""].filter(Boolean).join(", "));
 
+  const look = $derived(d.trusted ? {
+    id: d.id, shelves: devices, value: drawing(d), custom: d.customLook, note: "Solo cambia cómo lo ves en este equipo.",
+    pick: (look: string | null) => void run(bridge.setLook(d.id, look)),
+  } : undefined);
+
   async function open(e: SubmitEvent) {
     e.preventDefault();
     const target = /^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
@@ -24,8 +30,8 @@
   }
 </script>
 
-<Panel title={d.name} {sub} {close}>
-  {#snippet art()}<Mini {d} size={d.form === "phone" ? 132 : 122} />{/snippet}
+<Panel title={d.name} {sub} {close} {look}>
+  {#snippet art()}<Mini {d} size={fit(drawing(d), 290, 132)} />{/snippet}
   <div class="send">
   <h2>Enviar</h2>
   <div class="acts">

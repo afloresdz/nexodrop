@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cans } from "./lib/art";
   import type { Headset } from "./lib/types";
   import Battery from "./Battery.svelte";
   import Shot from "./Shot.svelte";
@@ -38,7 +39,7 @@
   style={at ? `translate:${at.x}px ${at.y}px` : ""}
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}
   onclick={() => { if (!dragged) onopen(); dragged = false; }}>
-  <span class="body"><Shot name="headphones" /></span>
+  <span class="body"><Shot name={cans(h)} /></span>
   <span class="cap">
     <strong class="cut">{h.name}</strong>
     <span class="sub cut num">{#if h.moving}Cambiando{:else if !h.on}Sin conectar{:else if h.battery != null}<Battery level={h.battery} />{:else}Conectados{/if}</span>

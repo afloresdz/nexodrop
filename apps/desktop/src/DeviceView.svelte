@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scale } from "svelte/transition";
-  import { look } from "./lib/art";
+  import { skin } from "./lib/art";
   import { live, percent, platformName } from "./lib/format";
   import type { Device, Me, Transfer } from "./lib/types";
   import Battery from "./Battery.svelte";
@@ -35,7 +35,7 @@
   });
 </script>
 
-<button class={["device", d.form, { over, dim, chosen, fresh }]} data-device={d.id} style="--c:{look(d.id).color}" onclick={onopen}
+<button class={["device", d.form, { over, dim, chosen, fresh }]} data-device={d.id} style="--c:{skin(d.id).color}" onclick={onopen}
   aria-label="{d.name}, {status}{charge ? `, batería al ${d.battery} %` : ''}">
   <span class="body">
     {#if online}<span class="glow"></span>{/if}

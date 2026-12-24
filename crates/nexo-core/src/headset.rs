@@ -5,6 +5,7 @@ use std::{sync::Arc, time::Duration};
 
 use crate::{
     audio::AudioRouter,
+    catalog,
     engine::{Event, Nexo, State, expect_ok, request},
     error::{Error, Result},
     identity::DeviceId,
@@ -27,9 +28,12 @@ impl State {
         for (id, list) in std::iter::once((me, &self.headsets)).chain(theirs) {
             for h in list {
                 let i = out.iter().position(|v| v.address == h.address).unwrap_or_else(|| {
+                    let chosen = self.settings.headset_looks.get(&h.address);
                     out.push(HeadsetView {
                         address: h.address.clone(),
                         name: h.name.clone(),
+                        custom_look: chosen.is_some(),
+                        look: chosen.cloned().unwrap_or_else(|| catalog::headset(&h.name).into()),
                         battery: None,
                         on: None,
                         known: Vec::new(),

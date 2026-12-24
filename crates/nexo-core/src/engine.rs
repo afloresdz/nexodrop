@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     audio::{AudioRouter, Headset},
+    catalog,
     clipboard::{ClipContent, ClipRead, Clipboard},
     discovery::{Announcement, Discovery, Found, instance},
     error::{Error, Result},
@@ -37,6 +38,8 @@ const CLIP_HISTORY: usize = 24;
 #[derive(Clone, Default)]
 pub struct Host {
     pub form: Form,
+    /// Marca y modelo tal y como los da el sistema. De aquí no sale: solo sirve para elegir el dibujo.
+    pub model: String,
     pub clipboard: Option<Arc<dyn Clipboard>>,
     pub audio: Option<Arc<dyn AudioRouter>>,
     /// Porcentaje y si está cargando.
@@ -67,6 +70,8 @@ pub enum Event {
 pub struct Nexo(pub(crate) Arc<Inner>);
 
 pub(crate) struct Inner {
+    /// Las órdenes pueden llegar desde un hilo sin runtime, como el de la ventana.
+    runtime: tokio::runtime::Handle,
     pub identity: Arc<Identity>,
     pub transport: Transport,
     pub host: Host,
@@ -76,6 +81,8 @@ pub(crate) struct Inner {
     /// Hay un medidor de velocidad en marcha.
     pub metering: AtomicBool,
     data_dir: PathBuf,
+    /// Se guarda de uno en uno: si no, una copia vieja podría pisar un emparejamiento recién hecho.
+    saving: Mutex<()>,
     state: Mutex<State>,
     changed: watch::Sender<u64>,
     events: broadcast::Sender<Event>,
@@ -151,6 +158,20 @@ impl State {
         }
     }
 
+    /// Familia con la que se dibuja: la elegida aquí, la que dice tener o la genérica de su tipo.
+    fn drawing_of(&self, id: DeviceId) -> (String, bool) {
+        let trusted = self.trusted(id);
+        if let Some(look) = trusted.and_then(|t| t.custom_look.clone()) {
+            return (look, true);
+        }
+        let told = [self.status.get(&id).map(|s| &s.look), trusted.map(|t| &t.look)];
+        let look = told.into_iter().flatten().find(|l| !l.is_empty()).cloned().unwrap_or_else(|| {
+            let (platform, form) = self.look_of(id);
+            catalog::device("", platform, form).into()
+        });
+        (look, false)
+    }
+
     fn addresses(&self, id: DeviceId) -> Vec<SocketAddr> {
         let mut out = self.nearby.get(&id).map(|n| n.info.addrs.clone()).unwrap_or_default();
         out.extend(self.trusted(id).and_then(|t| t.last_addr).filter(|a| !out.contains(a)));
@@ -166,6 +187,7 @@ impl Nexo {
             .or_else(|_| Transport::bind(identity.clone(), 0))?;
         let battery = host.battery.as_ref().and_then(|f| f());
         let nexo = Self(Arc::new(Inner {
+            runtime: tokio::runtime::Handle::current(),
             identity,
             transport,
             host,
@@ -173,6 +195,7 @@ impl Nexo {
             stop: CancellationToken::new(),
             metering: AtomicBool::new(false),
             data_dir: options.data_dir,
+            saving: Mutex::new(()),
             state: Mutex::new(State {
                 settings,
                 everyone_until: None,
@@ -260,12 +283,15 @@ impl Nexo {
             .into_iter()
             .map(|id| {
                 let (platform, form) = s.look_of(id);
+                let (look, custom_look) = s.drawing_of(id);
                 let status = s.status.get(&id);
                 Device {
                     id,
                     name: s.name_of(id),
                     platform,
                     form,
+                    look,
+                    custom_look,
                     battery: status.and_then(|s| s.battery),
                     charging: status.is_some_and(|s| s.charging),
                     trusted: s.trusted(id).is_some(),
@@ -282,6 +308,8 @@ impl Nexo {
                 name: s.settings.name.clone(),
                 platform: Platform::current(),
                 form: self.0.host.form,
+                look: self.my_look(&s),
+                custom_look: s.settings.look.is_some(),
                 battery: s.battery.map(|b| b.0),
                 charging: s.battery.is_some_and(|b| b.1),
                 visibility: s.visibility(),
@@ -344,6 +372,33 @@ impl Nexo {
         self.state().settings.trusted.get_mut(&id).ok_or(Error::UnknownDevice)?.prefs = prefs;
         self.save();
         Ok(())
+    }
+
+    /// Cambia el dibujo de un equipo; `None` vuelve al que se detecta. El del propio equipo se
+    /// cuenta a los demás; el de otro solo cambia aquí.
+    pub fn set_look(&self, id: DeviceId, look: Option<&str>) -> Result<()> {
+        let look = look.map(catalog::clean).filter(|l| !l.is_empty());
+        if id == self.id() {
+            self.state().settings.look = look;
+            self.save();
+            self.broadcast_status();
+        } else {
+            self.state().settings.trusted.get_mut(&id).ok_or(Error::UnknownDevice)?.custom_look = look;
+            self.save();
+        }
+        Ok(())
+    }
+
+    /// Cambia el dibujo de unos cascos en este equipo.
+    pub fn set_headset_look(&self, address: &str, look: Option<&str>) {
+        {
+            let looks = &mut self.state().settings.headset_looks;
+            match look.map(catalog::clean).filter(|l| !l.is_empty()) {
+                Some(look) => drop(looks.insert(address.to_owned(), look)),
+                None => drop(looks.remove(address)),
+            }
+        }
+        self.save();
     }
 
     /// Empareja con un dispositivo cercano. Termina cuando ambas personas confirman.
@@ -447,8 +502,11 @@ impl Nexo {
     }
 
     fn save(&self) {
-        let settings = self.state().settings.clone();
-        settings.save(&self.0.data_dir);
+        {
+            let _turn = self.0.saving.lock().unwrap_or_else(|e| e.into_inner());
+            let settings = self.state().settings.clone();
+            settings.save(&self.0.data_dir);
+        }
         self.touch();
     }
 
@@ -458,7 +516,7 @@ impl Nexo {
     {
         let stop = self.0.stop.clone();
         let task = task(self.clone());
-        tokio::spawn(async move {
+        self.0.runtime.spawn(async move {
             tokio::select! { _ = stop.cancelled() => {}, _ = task => {} }
         });
     }
@@ -468,7 +526,7 @@ impl Nexo {
             return;
         }
         let nexo = self.clone();
-        tokio::task::spawn_blocking(move || {
+        self.0.runtime.spawn_blocking(move || {
             let (name, visibility) = {
                 let s = nexo.state();
                 (s.settings.name.clone(), s.visibility())
@@ -693,10 +751,16 @@ impl Nexo {
             name: s.settings.name.clone(),
             platform: Platform::current(),
             form: self.0.host.form,
+            look: self.my_look(&s),
             battery: s.battery.map(|b| b.0),
             charging: s.battery.is_some_and(|b| b.1),
             headsets: s.headsets.clone(),
         }
+    }
+
+    fn my_look(&self, s: &State) -> String {
+        let host = &self.0.host;
+        s.settings.look.clone().unwrap_or_else(|| catalog::device(&host.model, Platform::current(), host.form).into())
     }
 
     /// A un desconocido solo se le dice el nombre y el tipo de equipo.
@@ -730,6 +794,7 @@ impl Nexo {
         status.name = clean_name(&status.name);
         status.battery = status.battery.map(|b| b.min(100));
         status.headsets.truncate(16);
+        status.look = catalog::clean(&status.look);
         let renamed = {
             let mut s = self.state();
             let late = s.status.get(&id).is_some_and(|known| status.seq < known.seq);
@@ -737,10 +802,13 @@ impl Nexo {
                 return;
             }
             let renamed = s.settings.trusted.get_mut(&id).is_some_and(|t| {
-                let new = (status.name.clone(), status.platform, status.form);
-                let old = (std::mem::replace(&mut t.name, new.0.clone()), t.platform, t.form);
-                (t.platform, t.form) = (new.1, new.2);
-                old != new
+                let known = (&t.name, t.platform, t.form, &t.look);
+                if known == (&status.name, status.platform, status.form, &status.look) {
+                    return false;
+                }
+                (t.name, t.look) = (status.name.clone(), status.look.clone());
+                (t.platform, t.form) = (status.platform, status.form);
+                true
             });
             s.status.insert(id, status);
             renamed
@@ -940,6 +1008,7 @@ impl Nexo {
                 device_name: s.name_of(id),
                 platform,
                 form,
+                look: s.drawing_of(id).0,
                 trusted: s.trusted(id).is_some(),
                 kind,
             };

@@ -4,16 +4,16 @@ export type Visibility = "hidden" | "trusted" | "everyone";
 export type Prefs = { clipboard: boolean; autoAccept: boolean; headsets: boolean };
 
 export interface Me {
-  id: string; name: string; platform: Platform; form: Form;
+  id: string; name: string; platform: Platform; form: Form; look: string; customLook: boolean;
   battery: number | null; charging: boolean; visibility: Visibility;
   clipboard: boolean; followAudio: boolean; downloads: string; port: number; hasAudio: boolean;
 }
 export interface Device {
-  id: string; name: string; platform: Platform; form: Form;
+  id: string; name: string; platform: Platform; form: Form; look: string; customLook: boolean;
   battery: number | null; charging: boolean; trusted: boolean; online: boolean; prefs: Prefs;
 }
 export interface Headset {
-  address: string; name: string; battery: number | null;
+  address: string; name: string; look: string; customLook: boolean; battery: number | null;
   on: string | null; known: string[]; moving: boolean;
 }
 export interface Transfer {
@@ -24,7 +24,7 @@ export interface Transfer {
 }
 export interface Clip { id: number; origin: string; at: number; image: [number, number] | null; text: string }
 export interface Prompt {
-  id: number; device: string; deviceName: string; platform: Platform; form: Form; trusted: boolean;
+  id: number; device: string; deviceName: string; platform: Platform; form: Form; look: string; trusted: boolean;
   kind:
     | { type: "pair"; code: string; answered: boolean }
     | { type: "files"; title: string; files: number; size: number };
@@ -58,6 +58,9 @@ export interface Bridge {
   setClipboard(on: boolean): Promise<void>;
   setFollowAudio(on: boolean): Promise<void>;
   setPrefs(device: string, prefs: Prefs): Promise<void>;
+  /** `null` vuelve al aspecto detectado. */
+  setLook(device: string, look: string | null): Promise<void>;
+  setHeadsetLook(address: string, look: string | null): Promise<void>;
   moveHeadset(address: string, to: string): Promise<void>;
   copyAgain(clip: number): Promise<void>;
   clearClips(): Promise<void>;
