@@ -70,6 +70,8 @@ pub(crate) struct Inner {
     pub identity: Arc<Identity>,
     pub transport: Transport,
     pub host: Host,
+    /// Las lecturas de cascos van de una en una, para no guardar una vieja sobre otra nueva.
+    pub headset_reads: tokio::sync::Mutex<()>,
     pub stop: CancellationToken,
     /// Hay un medidor de velocidad en marcha.
     pub metering: AtomicBool,
@@ -93,6 +95,8 @@ pub(crate) struct State {
     clock: u64,
     battery: Option<(u8, bool)>,
     pub headsets: Vec<Headset>,
+    /// Número del último estado enviado.
+    status_seq: u64,
     pub moving: Option<String>,
     pub transfers: Vec<Transfer>,
     pub incoming: HashMap<(DeviceId, u64), Arc<Incoming>>,
@@ -165,6 +169,7 @@ impl Nexo {
             identity,
             transport,
             host,
+            headset_reads: Default::default(),
             stop: CancellationToken::new(),
             metering: AtomicBool::new(false),
             data_dir: options.data_dir,
@@ -180,6 +185,7 @@ impl Nexo {
                 clock: 0,
                 battery,
                 headsets: Vec::new(),
+                status_seq: 0,
                 moving: None,
                 transfers: Vec::new(),
                 incoming: HashMap::new(),
@@ -474,12 +480,17 @@ impl Nexo {
         });
     }
 
-    fn on_found(&self, found: Found) {
+    pub(crate) fn on_found(&self, found: Found) {
         {
             let mut s = self.state();
             match found {
                 Found::Up(info) => {
-                    let since = s.nearby.get(&info.id).map_or_else(Instant::now, |n| n.since);
+                    let known = s.nearby.get(&info.id);
+                    let since = known.map_or_else(Instant::now, |n| n.since);
+                    // Dirección nueva: no tiene sentido esperar por el fallo de la antigua.
+                    if known.is_none_or(|n| n.info.addrs != info.addrs) {
+                        s.dialing.remove(&info.id);
+                    }
                     s.nearby.insert(info.id, Nearby { info, since });
                 }
                 Found::Down(name) => s.nearby.retain(|&id, _| instance(id) != name),
@@ -509,15 +520,14 @@ impl Nexo {
                 self.touch();
             }
             self.reconnect();
-            if seconds.is_multiple_of(60) {
-                if let Some(read) = self.0.host.battery.clone() {
+            if seconds.is_multiple_of(60)
+                && let Some(read) = self.0.host.battery.clone() {
                     let now = tokio::task::spawn_blocking(move || read()).await.ok().flatten();
                     if std::mem::replace(&mut self.state().battery, now) != now {
                         self.touch();
                         self.broadcast_status();
                     }
                 }
-            }
         }
     }
 
@@ -601,6 +611,10 @@ impl Nexo {
             let links = s.links.entry(id).or_default();
             links.retain(|c| c.close_reason().is_none());
             links.push(conn.clone());
+            // El otro puede haber reiniciado con el reloj cambiado: se vuelve a contar.
+            if let Some(status) = s.status.get_mut(&id) {
+                status.seq = 0;
+            }
         }
         self.remember_address(id, &conn);
         self.touch();
@@ -642,8 +656,13 @@ impl Nexo {
     }
 
     fn drop_strangers(&self, s: &State) {
+        // Lo que la persona ya tiene entre manos se deja terminar.
+        let busy = |id| {
+            s.prompts.iter().any(|(p, _)| p.device == id)
+                || s.transfers.iter().any(|t| t.peer == id && !t.state.finished())
+        };
         for (id, conn) in s.linked() {
-            if s.trusted(id).is_none() {
+            if s.trusted(id).is_none() && !busy(id) {
                 conn.close(VarInt::from_u32(1), b"not visible");
             }
         }
@@ -667,8 +686,10 @@ impl Nexo {
     }
 
     pub(crate) fn my_status(&self) -> Status {
-        let s = self.state();
+        let mut s = self.state();
+        s.status_seq = now_ms().max(s.status_seq + 1);
         Status {
+            seq: s.status_seq,
             name: s.settings.name.clone(),
             platform: Platform::current(),
             form: self.0.host.form,
@@ -684,7 +705,13 @@ impl Nexo {
         if self.state().trusted(id).is_some() {
             return status;
         }
-        Status { name: status.name, platform: status.platform, form: status.form, ..Default::default() }
+        Status {
+            name: status.name,
+            platform: status.platform,
+            form: status.form,
+            seq: status.seq,
+            ..Default::default()
+        }
     }
 
     async fn exchange_status(&self, id: DeviceId, conn: &Connection) {
@@ -699,13 +726,14 @@ impl Nexo {
         }
     }
 
-    fn on_status(&self, id: DeviceId, mut status: Status) {
+    pub(crate) fn on_status(&self, id: DeviceId, mut status: Status) {
         status.name = clean_name(&status.name);
         status.battery = status.battery.map(|b| b.min(100));
         status.headsets.truncate(16);
         let renamed = {
             let mut s = self.state();
-            if s.link(id).is_none() {
+            let late = s.status.get(&id).is_some_and(|known| status.seq < known.seq);
+            if late || s.link(id).is_none() {
                 return;
             }
             let renamed = s.settings.trusted.get_mut(&id).is_some_and(|t| {

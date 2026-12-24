@@ -53,7 +53,7 @@ impl Discovery {
                             name: prop("n").map(str::to_owned),
                             platform: parse(prop("p")),
                             form: parse(prop("f")),
-                            addrs: addrs.map(|ip| SocketAddr::new(ip, s.get_port())).collect(),
+                            addrs: { let mut v: Vec<_> = addrs.map(|ip| SocketAddr::new(ip, s.get_port())).collect(); v.sort(); v },
                         }));
                     }
                     ServiceEvent::ServiceRemoved(_, fullname) => {

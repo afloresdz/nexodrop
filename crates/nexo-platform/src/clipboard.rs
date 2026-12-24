@@ -18,11 +18,10 @@ impl SystemClipboard {
         let (width, height) = (img.width as u32, img.height as u32);
         let key = *blake3::Hasher::new().update(&width.to_le_bytes()).update(&img.bytes).finalize().as_bytes();
         let mut cache = self.image.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((k, content)) = &*cache {
-            if *k == key {
+        if let Some((k, content)) = &*cache
+            && *k == key {
                 return Some(content.clone());
             }
-        }
         let mut png = Vec::new();
         let mut enc = png::Encoder::new(&mut png, width, height);
         enc.set_color(png::ColorType::Rgba);
@@ -59,11 +58,10 @@ impl Clipboard for SystemClipboard {
         if board.get().file_list().is_ok_and(|f| !f.is_empty()) {
             return ClipRead::Empty;
         }
-        if let Ok(text) = board.get_text() {
-            if !text.is_empty() {
+        if let Ok(text) = board.get_text()
+            && !text.is_empty() {
                 return ClipRead::Content(ClipContent::text(text));
             }
-        }
         match board.get_image().ok().and_then(|img| self.encode(img)) {
             Some(content) => ClipRead::Content(content),
             None => ClipRead::Empty,

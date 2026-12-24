@@ -1,0 +1,67 @@
+export type Platform = "macos" | "windows" | "linux" | "ios" | "android" | "unknown";
+export type Form = "phone" | "tablet" | "laptop" | "desktop";
+export type Visibility = "hidden" | "trusted" | "everyone";
+export type Prefs = { clipboard: boolean; autoAccept: boolean; headsets: boolean };
+
+export interface Me {
+  id: string; name: string; platform: Platform; form: Form;
+  battery: number | null; charging: boolean; visibility: Visibility;
+  clipboard: boolean; followAudio: boolean; downloads: string; port: number; hasAudio: boolean;
+}
+export interface Device {
+  id: string; name: string; platform: Platform; form: Form;
+  battery: number | null; charging: boolean; trusted: boolean; online: boolean; prefs: Prefs;
+}
+export interface Headset {
+  address: string; name: string; battery: number | null;
+  on: string | null; known: string[]; moving: boolean;
+}
+export interface Transfer {
+  id: number; device: string; deviceName: string; outgoing: boolean; title: string;
+  files: number; size: number; done: number; rate: number;
+  state: "waiting" | "active" | "done" | "declined" | "cancelled" | "failed";
+  error: string | null; paths: string[];
+}
+export interface Clip { id: number; origin: string; at: number; image: [number, number] | null; text: string }
+export interface Prompt {
+  id: number; device: string; deviceName: string; platform: Platform; form: Form; trusted: boolean;
+  kind:
+    | { type: "pair"; code: string; answered: boolean }
+    | { type: "files"; title: string; files: number; size: number };
+}
+export interface Snapshot {
+  me: Me; devices: Device[]; headsets: Headset[]; transfers: Transfer[]; clips: Clip[]; prompts: Prompt[];
+}
+
+export type FileDrag =
+  | { type: "over"; x: number; y: number }
+  | { type: "drop"; x: number; y: number; files: string[] }
+  | { type: "leave" };
+
+/** Lo que la interfaz necesita del motor. Lo cumplen Tauri y la demostración. */
+export interface Bridge {
+  demo: boolean;
+  onState(cb: (s: Snapshot) => void): void;
+  onFileDrag(cb: (e: FileDrag) => void): void;
+  send(device: string, files: string[]): Promise<void>;
+  pickAndSend(device: string, folder: boolean): Promise<void>;
+  pickDownloads(): Promise<void>;
+  cancel(transfer: number): Promise<void>;
+  reveal(transfer: number): Promise<void>;
+  clearTransfers(): Promise<void>;
+  answer(prompt: number, accept: boolean): Promise<void>;
+  pair(device: string): Promise<void>;
+  pairAddress(address: string): Promise<void>;
+  forget(device: string): Promise<void>;
+  setName(name: string): Promise<void>;
+  setVisibility(v: Visibility): Promise<void>;
+  setClipboard(on: boolean): Promise<void>;
+  setFollowAudio(on: boolean): Promise<void>;
+  setPrefs(device: string, prefs: Prefs): Promise<void>;
+  moveHeadset(address: string, to: string): Promise<void>;
+  copyAgain(clip: number): Promise<void>;
+  clearClips(): Promise<void>;
+  clipImage(clip: number): Promise<string | null>;
+  openUrl(device: string, url: string): Promise<void>;
+  addresses(): Promise<string[]>;
+}

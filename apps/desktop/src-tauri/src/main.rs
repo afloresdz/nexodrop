@@ -1,0 +1,317 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Envoltorio de escritorio: bandeja, ventana, notificaciones y puente con la interfaz.
+//! El motor vive en este proceso; la ventana se destruye al cerrarla para no gastar
+//! memoria mientras Nexo trabaja en segundo plano.
+
+use std::{net::SocketAddr, path::PathBuf, time::Duration};
+
+use nexo_core::{DeviceId, DevicePrefs, Event, Nexo, Options, PromptKind, Snapshot, Visibility};
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder,
+    ipc::Response,
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+};
+use tauri_plugin_dialog::{DialogExt, FilePath};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
+
+type Res<T = ()> = Result<T, String>;
+
+fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+// ---- Órdenes de la interfaz -----------------------------------------------------
+
+#[tauri::command]
+fn snapshot(nexo: State<'_, Nexo>) -> Snapshot {
+    nexo.snapshot()
+}
+
+#[tauri::command]
+async fn send(nexo: State<'_, Nexo>, device: DeviceId, files: Vec<PathBuf>) -> Res {
+    nexo.send(device, files);
+    Ok(())
+}
+
+#[tauri::command]
+async fn pick_and_send(app: AppHandle, nexo: State<'_, Nexo>, device: DeviceId, folder: bool) -> Res {
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<FilePath>>>();
+    let dialog = app.dialog().file();
+    let done = move |picked| drop(tx.send(picked));
+    if folder { dialog.pick_folders(done) } else { dialog.pick_files(done) }
+    let picked = rx.await.ok().flatten().unwrap_or_default();
+    let paths: Vec<PathBuf> = picked.into_iter().filter_map(|p| p.into_path().ok()).collect();
+    if !paths.is_empty() {
+        nexo.send(device, paths);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn pick_downloads(app: AppHandle, nexo: State<'_, Nexo>) -> Res {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |p| drop(tx.send(p)));
+    match rx.await.ok().flatten().and_then(|p| p.into_path().ok()) {
+        Some(dir) => nexo.set_downloads(dir).map_err(text),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+fn cancel(nexo: State<'_, Nexo>, transfer: u64) {
+    nexo.cancel(transfer);
+}
+
+/// La interfaz pide por identificador, nunca por ruta: solo se muestra lo recibido.
+#[tauri::command]
+async fn reveal(app: AppHandle, nexo: State<'_, Nexo>, transfer: u64) -> Res {
+    let t = nexo.snapshot().transfers.into_iter().find(|t| t.id == transfer && !t.outgoing);
+    let path = t.and_then(|t| t.paths.into_iter().next()).ok_or("no se encuentra el archivo")?;
+    app.opener().reveal_item_in_dir(path).map_err(text)
+}
+
+#[tauri::command]
+fn clear_transfers(nexo: State<'_, Nexo>) {
+    nexo.clear_transfers();
+}
+
+#[tauri::command]
+fn answer(nexo: State<'_, Nexo>, prompt: u64, accept: bool) {
+    nexo.answer(prompt, accept);
+}
+
+#[tauri::command]
+async fn pair(nexo: State<'_, Nexo>, device: DeviceId) -> Res {
+    nexo.pair(device).await.map_err(text)
+}
+
+#[tauri::command]
+async fn pair_address(nexo: State<'_, Nexo>, address: String) -> Res {
+    let addr: SocketAddr = address.parse().map_err(|_| "escribe la dirección como 192.168.1.20:47821")?;
+    nexo.pair_with_address(addr).await.map(drop).map_err(text)
+}
+
+#[tauri::command]
+async fn forget(nexo: State<'_, Nexo>, device: DeviceId) -> Res {
+    nexo.forget(device).await.map_err(text)
+}
+
+#[tauri::command]
+fn set_name(nexo: State<'_, Nexo>, name: String) {
+    nexo.set_name(&name);
+}
+
+#[tauri::command]
+async fn set_visibility(nexo: State<'_, Nexo>, visibility: Visibility) -> Res {
+    nexo.set_visibility(visibility);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_clipboard(nexo: State<'_, Nexo>, on: bool) {
+    nexo.set_clipboard(on);
+}
+
+#[tauri::command]
+fn set_follow_audio(nexo: State<'_, Nexo>, on: bool) {
+    nexo.set_follow_audio(on);
+}
+
+#[tauri::command]
+fn set_prefs(nexo: State<'_, Nexo>, device: DeviceId, prefs: DevicePrefs) -> Res {
+    nexo.set_prefs(device, prefs).map_err(text)
+}
+
+#[tauri::command]
+async fn move_headset(nexo: State<'_, Nexo>, address: String, to: DeviceId) -> Res {
+    nexo.move_headset(&address, to).await.map_err(text)
+}
+
+#[tauri::command]
+async fn copy_again(nexo: State<'_, Nexo>, clip: u64) -> Res {
+    nexo.copy_again(clip);
+    Ok(())
+}
+
+#[tauri::command]
+fn clear_clips(nexo: State<'_, Nexo>) {
+    nexo.clear_clips();
+}
+
+#[tauri::command]
+fn clip_image(nexo: State<'_, Nexo>, clip: u64) -> Response {
+    Response::new(nexo.clip_image(clip).unwrap_or_default())
+}
+
+#[tauri::command]
+async fn open_url(nexo: State<'_, Nexo>, device: DeviceId, url: String) -> Res {
+    nexo.open_url(device, &url).await.map_err(text)
+}
+
+#[tauri::command]
+fn addresses(nexo: State<'_, Nexo>) -> Vec<String> {
+    let port = nexo.port();
+    let all = if_addrs::get_if_addrs().unwrap_or_default();
+    let v4 = all.into_iter().filter(|i| !i.is_loopback() && !i.is_link_local()).filter_map(|i| match i.ip() {
+        std::net::IpAddr::V4(ip) => Some(format!("{ip}:{port}")),
+        _ => None,
+    });
+    v4.take(3).collect()
+}
+
+// ---- Ventana, bandeja y sucesos ---------------------------------------------------
+
+fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+        .title("Nexo")
+        .inner_size(1080.0, 720.0)
+        .min_inner_size(380.0, 560.0)
+        .build();
+    if let Err(e) = window {
+        tracing::error!("no se pudo abrir la ventana: {e}");
+    }
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Abrir Nexo", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
+    TrayIconBuilder::with_id("nexo")
+        .icon(app.default_window_icon().cloned().expect("icono incluido"))
+        .tooltip("Nexo")
+        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "quit" => app.exit(0),
+            _ => show(app),
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+fn notify(app: &AppHandle, title: &str, body: &str) {
+    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+        tracing::debug!("notificación: {e}");
+    }
+}
+
+/// Lleva el estado a la ventana, como mucho veinte veces por segundo.
+async fn feed_window(app: AppHandle, nexo: Nexo) {
+    let mut changes = nexo.changes();
+    while changes.changed().await.is_ok() {
+        if app.get_webview_window("main").is_some() {
+            let _ = app.emit_to("main", "state", nexo.snapshot());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn feed_system(app: AppHandle, nexo: Nexo) {
+    use tokio::sync::broadcast::error::RecvError;
+    let mut events = nexo.events();
+    loop {
+        let event = match events.recv().await {
+            Ok(e) => e,
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => return,
+        };
+        let focused = app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
+        match event {
+            Event::Prompt(p) => {
+                if !focused {
+                    let body = match p.kind {
+                        PromptKind::Pair { .. } => "Quiere emparejarse con este equipo".into(),
+                        PromptKind::Files { title, files: 1, .. } => format!("Quiere enviarte {title}"),
+                        PromptKind::Files { files, .. } => format!("Quiere enviarte {files} archivos"),
+                    };
+                    notify(&app, &p.device_name, &body);
+                }
+                show(&app);
+            }
+            Event::FilesReceived { from, paths } if !focused => {
+                let name = paths.first().and_then(|p| p.file_name()).unwrap_or_default().to_string_lossy();
+                let more = if paths.len() > 1 { format!(" y {} más", paths.len() - 1) } else { String::new() };
+                notify(&app, &format!("Recibido de {from}"), &format!("{name}{more}"));
+            }
+            Event::OpenUrl { url, .. } => {
+                // El motor ya garantiza que es http(s) y que viene de un equipo emparejado.
+                if let Err(e) = app.opener().open_url(url, None::<&str>) {
+                    tracing::warn!("no se pudo abrir el enlace: {e}");
+                }
+            }
+            Event::HeadsetLeft { name, to } if !focused => notify(&app, &name, &format!("Ahora en {to}")),
+            _ => {}
+        }
+    }
+}
+
+fn main() {
+    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).init();
+    // Permite probar dos instancias en una máquina con datos separados.
+    let test_dir = std::env::var_os("NEXO_DATOS").map(PathBuf::from);
+
+    let mut builder = tauri::Builder::default();
+    if test_dir.is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
+    }
+    let app = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            snapshot, send, pick_and_send, pick_downloads, cancel, reveal, clear_transfers, answer, pair,
+            pair_address, forget, set_name, set_visibility, set_clipboard, set_follow_audio, set_prefs,
+            move_headset, copy_again, clear_clips, clip_image, open_url, addresses
+        ])
+        .setup(move |app| {
+            let paths = app.path();
+            let downloads = match &test_dir {
+                Some(d) => d.join("recibidos"),
+                None => paths.download_dir().or_else(|_| paths.home_dir())?,
+            };
+            std::fs::create_dir_all(&downloads)?;
+            let options = Options {
+                data_dir: test_dir.unwrap_or(paths.app_data_dir()?),
+                name: std::env::var("NEXO_NOMBRE").unwrap_or_else(|_| nexo_platform::device_name()),
+                downloads,
+                port: 47821,
+                discovery: true,
+            };
+            let nexo = tauri::async_runtime::block_on(Nexo::start(options, nexo_platform::host(true)))?;
+            app.manage(nexo.clone());
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(feed_window(handle.clone(), nexo.clone()));
+            tauri::async_runtime::spawn(feed_system(handle.clone(), nexo));
+            if let Err(e) = tray(&handle) {
+                tracing::warn!("sin icono en la bandeja: {e}");
+            }
+            // Al arrancar con el sistema basta con la bandeja.
+            if !std::env::args().any(|a| a == "--oculto") {
+                show(&handle);
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("no se pudo iniciar Nexo");
+
+    app.run(|app, event| match event {
+        // Cerrar la ventana no cierra Nexo: solo «Salir», que lleva código.
+        RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+        RunEvent::Exit => app.state::<Nexo>().shutdown(),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => show(app),
+        _ => {}
+    });
+}

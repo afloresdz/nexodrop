@@ -1,0 +1,29 @@
+[package]
+name = "nexo-desktop"
+description = "Nexo para macOS, Windows y Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+nexo-core = { workspace = true }
+nexo-platform = { workspace = true }
+if-addrs = "0.13"
+serde = { workspace = true }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"
+
+[features]
+# `cargo build` sin la CLI de Tauri necesita esto para incluir la interfaz.
+custom-protocol = ["tauri/custom-protocol"]

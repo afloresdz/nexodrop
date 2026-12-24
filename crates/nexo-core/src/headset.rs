@@ -89,8 +89,8 @@ impl Nexo {
         };
         self.touch();
         let res = self.handover(&audio, address, auto, &holders).await;
-        self.state().moving = None;
         self.refresh_headsets(&audio).await;
+        self.state().moving = None;
         self.touch();
         if res.is_ok() {
             self.emit(Event::HeadsetArrived { name });
@@ -181,15 +181,15 @@ impl Nexo {
                 let any_here = s.headsets.iter().any(|h| h.connected);
                 free.find(|h| !any_here && !s.holders(&h.address).is_empty()).map(|h| h.address.clone())
             };
-            if let Some(address) = target {
-                if let Err(e) = self.claim(&address, true).await {
+            if let Some(address) = target
+                && let Err(e) = self.claim(&address, true).await {
                     tracing::info!("los cascos se quedan donde están: {e}");
                 }
-            }
         }
     }
 
     async fn refresh_headsets(&self, audio: &Arc<dyn AudioRouter>) {
+        let _turn = self.0.headset_reads.lock().await;
         let audio = audio.clone();
         let list = match tokio::task::spawn_blocking(move || audio.headsets()).await {
             Ok(Ok(list)) => list,

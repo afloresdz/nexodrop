@@ -192,6 +192,18 @@ async fn pairing_needs_both_people() {
     assert_eq!(b.nexo.snapshot().devices[0].name, "Mac");
 }
 
+/// Los diez minutos de visibilidad pueden acabar con el código en pantalla.
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_visibility_does_not_break_a_pairing_in_progress() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    let (task, pa, pb) = start_pairing(&a, &b).await;
+    b.nexo.set_visibility(Visibility::Trusted);
+    a.nexo.answer(pa, true);
+    b.nexo.answer(pb, true);
+    task.await.unwrap().unwrap();
+    until("los dos confían", || [&a, &b].iter().all(|p| p.nexo.snapshot().devices.iter().any(|d| d.trusted))).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn strangers_cannot_reach_a_private_device() {
     let (a, b) = (peer("Extraño").await, peer("PC").await);
@@ -218,6 +230,41 @@ async fn a_known_device_reconnects_after_restart_without_mdns() {
     assert_eq!(again.id(), id);
     until("reconecta solo", || again.snapshot().devices.iter().any(|d| d.trusted && d.online)).await;
     assert_eq!(again.snapshot().me.name, "Mac");
+}
+
+/// Tras un corte de luz cambian los puertos: la dirección guardada ya no sirve.
+#[tokio::test(flavor = "multi_thread")]
+async fn both_restarting_at_once_reconnect_as_soon_as_they_see_each_other() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    pair(&a, &b).await;
+    let mut again = Vec::new();
+    for p in [&a, &b] {
+        p.nexo.shutdown();
+        let options = Options {
+            data_dir: p.dir.path().join("datos"),
+            name: String::new(),
+            downloads: p.downloads(),
+            port: 0,
+            discovery: false,
+        };
+        again.push(Nexo::start(options, Host::default()).await.unwrap());
+    }
+    // Da tiempo a que ambas prueben la dirección antigua y fallen.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let found = |n: &Nexo| {
+        crate::discovery::Found::Up(crate::discovery::Announcement {
+            id: n.id(),
+            name: None,
+            platform: Platform::Unknown,
+            form: Form::Laptop,
+            addrs: vec![([127, 0, 0, 1], n.port()).into()],
+        })
+    };
+    let start = std::time::Instant::now();
+    again[0].on_found(found(&again[1]));
+    again[1].on_found(found(&again[0]));
+    until("reconectan", || again.iter().all(|n| n.snapshot().devices.iter().any(|d| d.online))).await;
+    assert!(start.elapsed() < Duration::from_secs(2), "tardó {:?}", start.elapsed());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -357,6 +404,39 @@ async fn audio_pair(broken_pc: bool) -> (Peer, Peer, Arc<FakeAudio>, Arc<FakeAud
     pair(&a, &b).await;
     until("B sabe quién los tiene", || b.nexo.snapshot().headsets.first().is_some_and(|h| h.on == Some(a.nexo.id()))).await;
     (a, b, mac, pc, air)
+}
+
+/// La numeración sale del reloj, y un reinicio puede llegar con el reloj atrasado.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restarted_peer_with_an_older_clock_is_still_heard() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    pair(&a, &b).await;
+    let (id, name) = (b.nexo.id(), || a.nexo.snapshot().devices[0].name.clone());
+    a.nexo.on_status(id, crate::protocol::Status { seq: u64::MAX, ..b.nexo.my_status() });
+    b.nexo.shutdown();
+    let options = Options {
+        data_dir: b.dir.path().join("datos"),
+        name: String::new(),
+        downloads: b.downloads(),
+        port: 0,
+        discovery: false,
+    };
+    let again = Nexo::start(options, Host::default()).await.unwrap();
+    until("reconectan", || again.snapshot().devices.iter().any(|d| d.online)).await;
+    again.set_name("Torre");
+    until("llega el nombre", || name() == "Torre").await;
+}
+
+/// Cada estado viaja por su propio flujo, así que pueden llegar desordenados.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_status_never_replaces_a_newer_one() {
+    let (a, b, _mac, _pc, _air) = audio_pair(false).await;
+    let (from, on) = (b.nexo.id(), || a.nexo.snapshot().headsets[0].on);
+    let before = b.nexo.my_status();
+    b.nexo.take_headset(MAC).await.unwrap();
+    until("A lo ve", || on() == Some(from)).await;
+    a.nexo.on_status(from, before);
+    assert_eq!(on(), Some(from), "un estado atrasado no debe deshacer el cambio");
 }
 
 #[tokio::test(flavor = "multi_thread")]

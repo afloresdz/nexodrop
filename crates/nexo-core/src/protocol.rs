@@ -61,6 +61,8 @@ pub struct Status {
     pub battery: Option<u8>,
     pub charging: bool,
     pub headsets: Vec<Headset>,
+    /// Crece con cada envío: los estados van por flujos distintos y pueden adelantarse.
+    pub seq: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

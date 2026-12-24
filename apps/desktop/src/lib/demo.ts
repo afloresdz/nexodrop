@@ -1,0 +1,140 @@
+import type { Bridge, Device, Snapshot, Transfer } from "./types";
+
+/** Motor simulado: la interfaz completa sin red, para el navegador y para diseñar. */
+export function demoBridge(): Bridge {
+  const prefs = { clipboard: true, autoAccept: true, headsets: true };
+  const now = Date.now();
+  let seq = 100;
+  const s: Snapshot = {
+    me: {
+      id: "a1mac", name: "MacBook Pro", platform: "macos", form: "laptop", battery: 82, charging: false,
+      visibility: "trusted", clipboard: true, followAudio: true, downloads: "~/Descargas/Nexo", port: 47821, hasAudio: true,
+    },
+    devices: [
+      { id: "b2pc", name: "Torre", platform: "windows", form: "desktop", battery: null, charging: false, trusted: true, online: true, prefs },
+      { id: "c7and", name: "Pixel 10", platform: "android", form: "phone", battery: 64, charging: true, trusted: true, online: true, prefs },
+      { id: "d5ios", name: "iPhone", platform: "ios", form: "phone", battery: 41, charging: false, trusted: true, online: true, prefs: { ...prefs, headsets: false } },
+    ],
+    headsets: [{ address: "AC:80:0A:11:22:33", name: "WH-1000XM5", battery: 70, on: "b2pc", known: ["a1mac", "b2pc", "c7and"], moving: false }],
+    transfers: [
+      { id: 2, device: "b2pc", deviceName: "Torre", outgoing: true, title: "Montaje final.mov", files: 1, size: 3.8e9, done: 1.2e9, rate: 1.12e8, state: "active", error: null, paths: [] },
+      { id: 1, device: "c7and", deviceName: "Pixel 10", outgoing: false, title: "Fotos de Cádiz", files: 48, size: 2.14e8, done: 2.14e8, rate: 0, state: "done", error: null, paths: ["x"] },
+    ],
+    clips: [
+      { id: 13, origin: "b2pc", at: now - 40e3, image: null, text: "https://doc.rust-lang.org/book/ch16-00-concurrency.html" },
+      { id: 12, origin: "c7and", at: now - 9 * 60e3, image: null, text: "Calle Sagasta 14, 3.º B. El portero está hasta las ocho." },
+      { id: 11, origin: "a1mac", at: now - 42 * 60e3, image: null, text: "ffmpeg -i entrada.mov -c:v libx265 -crf 22 salida.mp4" },
+    ],
+    prompts: [],
+  };
+  let emit = (_: Snapshot) => {};
+  const push = () => emit(structuredClone(s));
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const find = (id: string) => s.devices.find((d) => d.id === id);
+
+  setInterval(() => {
+    const active = s.transfers.filter((t) => t.state === "active");
+    if (!active.length) return;
+    for (const t of active) {
+      t.rate = 1.1e8 * (0.9 + Math.random() * 0.25);
+      t.done = Math.min(t.size, t.done + t.rate * 0.15);
+      if (t.done >= t.size) Object.assign(t, { state: "done", rate: 0 });
+    }
+    push();
+  }, 150);
+
+  const start = (device: string, title: string, files: number, size: number) => {
+    const t: Transfer = {
+      id: ++seq, device, deviceName: find(device)?.name ?? "", outgoing: true, title, files, size,
+      done: 0, rate: 0, state: "waiting", error: null, paths: [],
+    };
+    s.transfers.unshift(t);
+    push();
+    setTimeout(() => { if (t.state === "waiting") { t.state = "active"; push(); } }, 450);
+  };
+
+  const pairWith = async (d: Device) => {
+    if (!s.devices.includes(d)) s.devices.push(d);
+    const id = ++seq;
+    s.prompts.push({
+      id, device: d.id, deviceName: d.name, platform: d.platform, form: d.form, trusted: false,
+      kind: { type: "pair", code: String(Math.floor(Math.random() * 1e6)).padStart(6, "0"), answered: false },
+    });
+    push();
+  };
+
+  let dropped: File[] = [];
+  return {
+    demo: true,
+    onState(cb) { emit = cb; push(); },
+    onFileDrag(cb) {
+      const files = (e: DragEvent) => e.dataTransfer?.types.includes("Files");
+      addEventListener("dragover", (e) => { if (files(e)) { e.preventDefault(); cb({ type: "over", x: e.clientX, y: e.clientY }); } });
+      addEventListener("dragleave", (e) => { if (!e.relatedTarget) cb({ type: "leave" }); });
+      addEventListener("drop", (e) => {
+        if (!files(e)) return;
+        e.preventDefault();
+        dropped = [...(e.dataTransfer?.files ?? [])];
+        cb({ type: "drop", x: e.clientX, y: e.clientY, files: dropped.map((f) => f.name) });
+      });
+    },
+    async send(device, files) {
+      const size = dropped.reduce((n, f) => n + f.size, 0);
+      start(device, files[0] ?? "archivo", files.length, Math.max(size, 1.6e8));
+    },
+    async pickAndSend(device, folder) { start(device, folder ? "Proyecto" : "Presentación.key", folder ? 212 : 1, folder ? 7.4e8 : 3.1e8); },
+    async pickDownloads() {},
+    async cancel(id) { const t = s.transfers.find((t) => t.id === id); if (t) Object.assign(t, { state: "cancelled", rate: 0 }); push(); },
+    async reveal() {},
+    async clearTransfers() { s.transfers = s.transfers.filter((t) => t.state === "active" || t.state === "waiting"); push(); },
+    async answer(id, accept) {
+      const p = s.prompts.find((p) => p.id === id);
+      if (!p) return;
+      if (accept && p.kind.type === "pair") { p.kind.answered = true; push(); await wait(1200); }
+      s.prompts = s.prompts.filter((q) => q.id !== id);
+      const d = find(p.device);
+      if (d && accept) d.trusted = true;
+      if (d && !d.trusted && s.me.visibility !== "everyone") s.devices = s.devices.filter((x) => x !== d);
+      push();
+    },
+    async pair(id) { const d = find(id); if (d) await pairWith(d); },
+    async pairAddress() {
+      await wait(500);
+      await pairWith({ id: "e9lin", name: "Portátil de casa", platform: "linux", form: "laptop", battery: 58, charging: false, trusted: false, online: true, prefs });
+    },
+    async forget(id) { s.devices = s.devices.filter((d) => d.id !== id); s.headsets.forEach((h) => { if (h.on === id) h.on = null; }); push(); },
+    async setName(name) { s.me.name = name.trim() || s.me.name; push(); },
+    async setVisibility(v) {
+      s.me.visibility = v;
+      s.devices = s.devices.filter((d) => d.trusted);
+      push();
+      if (v !== "everyone") return;
+      await wait(900);
+      if (s.me.visibility === "everyone" && !find("f3tab")) {
+        s.devices.push({ id: "f3tab", name: "Galaxy Tab", platform: "android", form: "tablet", battery: null, charging: false, trusted: false, online: true, prefs });
+        push();
+      }
+    },
+    async setClipboard(on) { s.me.clipboard = on; push(); },
+    async setFollowAudio(on) { s.me.followAudio = on; push(); },
+    async setPrefs(id, p) { const d = find(id); if (d) d.prefs = p; push(); },
+    async moveHeadset(address, to) {
+      const h = s.headsets.find((h) => h.address === address);
+      if (!h) return;
+      h.moving = true; push();
+      await wait(1100);
+      Object.assign(h, { on: to, moving: false }); push();
+    },
+    async copyAgain(id) {
+      const c = s.clips.find((c) => c.id === id);
+      if (!c) return;
+      s.clips = [{ ...c, at: Date.now() }, ...s.clips.filter((x) => x !== c)];
+      await navigator.clipboard?.writeText(c.text).catch(() => {});
+      push();
+    },
+    async clearClips() { s.clips = []; push(); },
+    async clipImage() { return null; },
+    async openUrl() { await wait(200); },
+    async addresses() { return ["192.168.1.24:47821"]; },
+  };
+}

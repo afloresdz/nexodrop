@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Nexo busca tus otros equipos en esta red para compartir archivos y el portapapeles.</string>
+  <key>NSBonjourServices</key>
+  <array><string>_nexo._udp</string></array>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>Nexo conecta y suelta tus cascos para pasarlos de un equipo a otro.</string>
+</dict>
+</plist>
