@@ -1,0 +1,1117 @@
+use std::{
+    collections::{HashMap, VecDeque},
+    net::SocketAddr,
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard, OnceLock, atomic::AtomicBool, mpsc as std_mpsc},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use quinn::{Connection, RecvStream, SendStream, VarInt};
+use tokio::sync::{broadcast, oneshot, watch};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    audio::{AudioRouter, Headset},
+    clipboard::{ClipContent, ClipRead, Clipboard},
+    discovery::{Announcement, Discovery, Found, instance},
+    error::{Error, Result},
+    files::partial_dir,
+    identity::{DeviceId, Identity},
+    pairing,
+    protocol::{
+        Clip, Form, LIMIT_STRANGER, LIMIT_TRUSTED, PairMsg, Platform, Reply, Request, Status,
+    },
+    snapshot::*,
+    store::{DevicePrefs, Settings, Trusted, Visibility},
+    transfer::{Incoming, Transfer},
+    transport::{Transport, peer_id, recv_msg, send_msg},
+};
+
+const REPLY_TIMEOUT: Duration = Duration::from_secs(20);
+const PROMPT_TIMEOUT: Duration = Duration::from_secs(90);
+const EVERYONE_FOR: Duration = Duration::from_secs(600);
+const CLIP_POLL: Duration = Duration::from_millis(350);
+const CLIP_HISTORY: usize = 24;
+
+/// Lo que aporta cada sistema operativo.
+#[derive(Clone, Default)]
+pub struct Host {
+    pub form: Form,
+    pub clipboard: Option<Arc<dyn Clipboard>>,
+    pub audio: Option<Arc<dyn AudioRouter>>,
+    /// Porcentaje y si está cargando.
+    pub battery: Option<Arc<dyn Fn() -> Option<(u8, bool)> + Send + Sync>>,
+}
+
+pub struct Options {
+    pub data_dir: PathBuf,
+    pub name: String,
+    pub downloads: PathBuf,
+    /// 0 elige un puerto libre.
+    pub port: u16,
+    pub discovery: bool,
+}
+
+/// Sucesos puntuales para notificaciones del sistema.
+#[derive(Clone, Debug)]
+pub enum Event {
+    Prompt(Prompt),
+    FilesReceived { from: String, paths: Vec<PathBuf> },
+    ClipReceived { from: String },
+    HeadsetArrived { name: String },
+    HeadsetLeft { name: String, to: String },
+    OpenUrl { from: String, url: String },
+}
+
+#[derive(Clone)]
+pub struct Nexo(pub(crate) Arc<Inner>);
+
+pub(crate) struct Inner {
+    pub identity: Arc<Identity>,
+    pub transport: Transport,
+    pub host: Host,
+    pub stop: CancellationToken,
+    /// Hay un medidor de velocidad en marcha.
+    pub metering: AtomicBool,
+    data_dir: PathBuf,
+    state: Mutex<State>,
+    changed: watch::Sender<u64>,
+    events: broadcast::Sender<Event>,
+    discovery: OnceLock<Discovery>,
+    clip_writes: OnceLock<std_mpsc::Sender<ClipContent>>,
+}
+
+pub(crate) struct State {
+    pub settings: Settings,
+    everyone_until: Option<Instant>,
+    nearby: HashMap<DeviceId, Nearby>,
+    links: HashMap<DeviceId, Vec<Connection>>,
+    pub status: HashMap<DeviceId, Status>,
+    dialing: HashMap<DeviceId, Instant>,
+    prompts: Vec<(Prompt, Option<oneshot::Sender<bool>>)>,
+    clips: VecDeque<(Clip, u64)>,
+    clock: u64,
+    battery: Option<(u8, bool)>,
+    pub headsets: Vec<Headset>,
+    pub moving: Option<String>,
+    pub transfers: Vec<Transfer>,
+    pub incoming: HashMap<(DeviceId, u64), Arc<Incoming>>,
+}
+
+struct Nearby {
+    info: Announcement,
+    since: Instant,
+}
+
+impl State {
+    pub fn trusted(&self, id: DeviceId) -> Option<&Trusted> {
+        self.settings.trusted.get(&id)
+    }
+
+    pub fn visibility(&self) -> Visibility {
+        match self.everyone_until {
+            Some(t) if t > Instant::now() => Visibility::Everyone,
+            _ => self.settings.visibility,
+        }
+    }
+
+    /// Conexión viva más reciente.
+    pub fn link(&self, id: DeviceId) -> Option<Connection> {
+        self.links.get(&id)?.iter().rev().find(|c| c.close_reason().is_none()).cloned()
+    }
+
+    fn linked(&self) -> impl Iterator<Item = (DeviceId, Connection)> + '_ {
+        self.links.keys().filter_map(|&id| Some((id, self.link(id)?)))
+    }
+
+    pub fn trusted_links(&self) -> Vec<(DeviceId, Connection)> {
+        self.linked().filter(|(id, _)| self.settings.trusted.contains_key(id)).collect()
+    }
+
+    pub fn name_of(&self, id: DeviceId) -> String {
+        let known = [
+            self.status.get(&id).map(|s| &s.name),
+            self.trusted(id).map(|t| &t.name),
+            self.nearby.get(&id).and_then(|n| n.info.name.as_ref()),
+        ];
+        known.into_iter().flatten().find(|n| !n.is_empty()).cloned().unwrap_or_else(|| id.short())
+    }
+
+    fn look_of(&self, id: DeviceId) -> (Platform, Form) {
+        if let Some(s) = self.status.get(&id) {
+            (s.platform, s.form)
+        } else if let Some(t) = self.trusted(id) {
+            (t.platform, t.form)
+        } else {
+            self.nearby.get(&id).map(|n| (n.info.platform, n.info.form)).unwrap_or_default()
+        }
+    }
+
+    fn addresses(&self, id: DeviceId) -> Vec<SocketAddr> {
+        let mut out = self.nearby.get(&id).map(|n| n.info.addrs.clone()).unwrap_or_default();
+        out.extend(self.trusted(id).and_then(|t| t.last_addr).filter(|a| !out.contains(a)));
+        out
+    }
+}
+
+impl Nexo {
+    pub async fn start(options: Options, host: Host) -> Result<Self> {
+        let identity = Arc::new(Identity::load_or_create(&options.data_dir)?);
+        let settings = Settings::load(&options.data_dir, clean_name(&options.name), options.downloads)?;
+        let transport = Transport::bind(identity.clone(), options.port)
+            .or_else(|_| Transport::bind(identity.clone(), 0))?;
+        let battery = host.battery.as_ref().and_then(|f| f());
+        let nexo = Self(Arc::new(Inner {
+            identity,
+            transport,
+            host,
+            stop: CancellationToken::new(),
+            metering: AtomicBool::new(false),
+            data_dir: options.data_dir,
+            state: Mutex::new(State {
+                settings,
+                everyone_until: None,
+                nearby: HashMap::new(),
+                links: HashMap::new(),
+                status: HashMap::new(),
+                dialing: HashMap::new(),
+                prompts: Vec::new(),
+                clips: VecDeque::new(),
+                clock: 0,
+                battery,
+                headsets: Vec::new(),
+                moving: None,
+                transfers: Vec::new(),
+                incoming: HashMap::new(),
+            }),
+            changed: watch::channel(0).0,
+            events: broadcast::channel(64).0,
+            discovery: OnceLock::new(),
+            clip_writes: OnceLock::new(),
+        }));
+        nexo.save();
+
+        if options.discovery {
+            let (weak, rt) = (Arc::downgrade(&nexo.0), tokio::runtime::Handle::current());
+            match Discovery::start(nexo.id(), move |found| {
+                if let Some(inner) = weak.upgrade() {
+                    let _guard = rt.enter();
+                    Nexo(inner).on_found(found);
+                }
+            }) {
+                Ok(d) => drop(nexo.0.discovery.set(d)),
+                // Sin mDNS todavía se puede conectar por dirección.
+                Err(e) => tracing::warn!("descubrimiento desactivado: {e}"),
+            }
+            nexo.announce();
+        }
+        nexo.spawn(|n| async move { n.accept_loop().await });
+        nexo.spawn(|n| async move { n.maintain_loop().await });
+        if nexo.0.host.clipboard.is_some() {
+            nexo.watch_clipboard();
+        }
+        if nexo.0.host.audio.is_some() {
+            nexo.spawn(|n| async move { n.watch_audio().await });
+        }
+        let downloads = nexo.state().settings.downloads.clone();
+        tokio::task::spawn_blocking(move || sweep_partials(&downloads));
+        Ok(nexo)
+    }
+
+    // ---- Consulta -------------------------------------------------------------
+
+    pub fn id(&self) -> DeviceId {
+        self.0.identity.id
+    }
+
+    pub fn port(&self) -> u16 {
+        self.0.transport.port()
+    }
+
+    /// Avisa cada vez que cambia el estado.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.0.changed.subscribe()
+    }
+
+    pub fn events(&self) -> broadcast::Receiver<Event> {
+        self.0.events.subscribe()
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let s = self.state();
+        let me = self.id();
+        let mut ids: Vec<DeviceId> = s.settings.trusted.keys().copied().collect();
+        if s.visibility() == Visibility::Everyone {
+            ids.extend(s.nearby.values().filter(|n| n.info.name.is_some()).map(|n| n.info.id));
+        }
+        // Un desconocido con un envío o una pregunta en curso también se ve.
+        ids.extend(s.transfers.iter().filter(|t| !t.state.finished()).map(|t| t.peer));
+        ids.extend(s.prompts.iter().map(|(p, _)| p.device));
+        let mut seen = std::collections::HashSet::new();
+        ids.retain(|id| seen.insert(*id));
+
+        let mut devices: Vec<Device> = ids
+            .into_iter()
+            .map(|id| {
+                let (platform, form) = s.look_of(id);
+                let status = s.status.get(&id);
+                Device {
+                    id,
+                    name: s.name_of(id),
+                    platform,
+                    form,
+                    battery: status.and_then(|s| s.battery),
+                    charging: status.is_some_and(|s| s.charging),
+                    trusted: s.trusted(id).is_some(),
+                    online: s.link(id).is_some() || (s.trusted(id).is_none() && s.nearby.contains_key(&id)),
+                    prefs: s.trusted(id).map(|t| t.prefs).unwrap_or_default(),
+                }
+            })
+            .collect();
+        devices.sort_by_key(|d| (!d.trusted, !d.online, d.name.to_lowercase(), d.id));
+
+        Snapshot {
+            me: Me {
+                id: me,
+                name: s.settings.name.clone(),
+                platform: Platform::current(),
+                form: self.0.host.form,
+                battery: s.battery.map(|b| b.0),
+                charging: s.battery.is_some_and(|b| b.1),
+                visibility: s.visibility(),
+                clipboard: s.settings.clipboard,
+                follow_audio: s.settings.follow_audio,
+                downloads: s.settings.downloads.clone(),
+                port: self.port(),
+                has_audio: self.0.host.audio.is_some(),
+            },
+            devices,
+            headsets: s.headset_views(me),
+            transfers: s.transfers.iter().rev().map(|t| t.view(&s)).collect(),
+            clips: s.clips.iter().map(|(clip, at)| clip_view(clip, *at)).collect(),
+            prompts: s.prompts.iter().map(|(p, _)| p.clone()).collect(),
+        }
+    }
+
+    // ---- Órdenes --------------------------------------------------------------
+
+    pub fn set_name(&self, name: &str) {
+        self.state().settings.name = clean_name(name);
+        self.save();
+        self.announce();
+        self.broadcast_status();
+    }
+
+    pub fn set_visibility(&self, visibility: Visibility) {
+        {
+            let mut s = self.state();
+            if visibility == Visibility::Everyone {
+                s.everyone_until = Some(Instant::now() + EVERYONE_FOR);
+            } else {
+                s.everyone_until = None;
+                s.settings.visibility = visibility;
+                self.drop_strangers(&s);
+            }
+        }
+        self.save();
+        self.announce();
+    }
+
+    pub fn set_downloads(&self, dir: PathBuf) -> Result<()> {
+        std::fs::create_dir_all(&dir)?;
+        self.state().settings.downloads = dir;
+        self.save();
+        Ok(())
+    }
+
+    pub fn set_clipboard(&self, on: bool) {
+        self.state().settings.clipboard = on;
+        self.save();
+    }
+
+    pub fn set_follow_audio(&self, on: bool) {
+        self.state().settings.follow_audio = on;
+        self.save();
+    }
+
+    pub fn set_prefs(&self, id: DeviceId, prefs: DevicePrefs) -> Result<()> {
+        self.state().settings.trusted.get_mut(&id).ok_or(Error::UnknownDevice)?.prefs = prefs;
+        self.save();
+        Ok(())
+    }
+
+    /// Empareja con un dispositivo cercano. Termina cuando ambas personas confirman.
+    pub async fn pair(&self, id: DeviceId) -> Result<()> {
+        let conn = self.connect(id).await?;
+        self.pair_over(conn).await
+    }
+
+    /// Conecta por dirección, para redes que bloquean mDNS.
+    pub async fn connect_address(&self, addr: SocketAddr) -> Result<DeviceId> {
+        let conn = self.0.transport.dial(&[addr], None).await?;
+        let id = peer_id(&conn)?;
+        if id == self.id() {
+            return Err(Error::UnknownDevice);
+        }
+        self.adopt(conn)?;
+        Ok(id)
+    }
+
+    pub async fn pair_with_address(&self, addr: SocketAddr) -> Result<DeviceId> {
+        let id = self.connect_address(addr).await?;
+        self.pair(id).await?;
+        Ok(id)
+    }
+
+    pub async fn forget(&self, id: DeviceId) -> Result<()> {
+        let link = self.state().link(id);
+        if let Some(conn) = link {
+            let _ = request(&conn, &Request::Unpair).await;
+        }
+        self.distrust(id);
+        Ok(())
+    }
+
+    /// Responde a una petición pendiente (emparejado o archivos).
+    pub fn answer(&self, prompt: u64, accept: bool) {
+        let mut s = self.state();
+        if let Some((p, reply)) = s.prompts.iter_mut().find(|(p, _)| p.id == prompt) {
+            if let Some(tx) = reply.take() {
+                let _ = tx.send(accept);
+            }
+            if let PromptKind::Pair { answered, .. } = &mut p.kind {
+                *answered = accept;
+            }
+        }
+        drop(s);
+        self.touch();
+    }
+
+    pub async fn open_url(&self, id: DeviceId, url: &str) -> Result<()> {
+        if !is_web_url(url) {
+            return Err(Error::Protocol("solo se pueden abrir enlaces http o https".into()));
+        }
+        let conn = self.trusted_link(id)?;
+        expect_ok(request(&conn, &Request::OpenUrl { url: url.into() }).await?)
+    }
+
+    /// Vuelve a copiar un elemento del historial, aquí y en los demás.
+    pub fn copy_again(&self, clip: u64) {
+        let content = self.state().clips.iter().find(|(c, _)| c.id == clip).map(|(c, _)| c.content.clone());
+        if let Some(content) = content {
+            if let Some(tx) = self.0.clip_writes.get() {
+                let _ = tx.send(content.clone());
+            }
+            self.on_local_clip(content);
+        }
+    }
+
+    pub fn clip_image(&self, clip: u64) -> Option<Vec<u8>> {
+        self.state().clips.iter().find(|(c, _)| c.id == clip).and_then(|(c, _)| match &c.content {
+            ClipContent::Image { png, .. } => Some(png.clone()),
+            _ => None,
+        })
+    }
+
+    pub fn clear_clips(&self) {
+        self.state().clips.clear();
+        self.touch();
+    }
+
+    pub fn shutdown(&self) {
+        self.0.stop.cancel();
+        if let Some(d) = self.0.discovery.get() {
+            d.shutdown();
+        }
+        self.0.transport.close();
+    }
+
+    // ---- Infraestructura ------------------------------------------------------
+
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
+        self.0.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn touch(&self) {
+        self.0.changed.send_modify(|n| *n += 1);
+    }
+
+    pub(crate) fn emit(&self, event: Event) {
+        let _ = self.0.events.send(event);
+    }
+
+    fn save(&self) {
+        let settings = self.state().settings.clone();
+        settings.save(&self.0.data_dir);
+        self.touch();
+    }
+
+    pub(crate) fn spawn<F>(&self, task: impl FnOnce(Nexo) -> F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let stop = self.0.stop.clone();
+        let task = task(self.clone());
+        tokio::spawn(async move {
+            tokio::select! { _ = stop.cancelled() => {}, _ = task => {} }
+        });
+    }
+
+    fn announce(&self) {
+        if self.0.discovery.get().is_none() {
+            return;
+        }
+        let nexo = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let (name, visibility) = {
+                let s = nexo.state();
+                (s.settings.name.clone(), s.visibility())
+            };
+            let d = nexo.0.discovery.get().expect("comprobado");
+            if let Err(e) = d.announce(nexo.id(), &name, nexo.0.host.form, nexo.port(), visibility) {
+                tracing::warn!("no se pudo anunciar: {e}");
+            }
+        });
+    }
+
+    fn on_found(&self, found: Found) {
+        {
+            let mut s = self.state();
+            match found {
+                Found::Up(info) => {
+                    let since = s.nearby.get(&info.id).map_or_else(Instant::now, |n| n.since);
+                    s.nearby.insert(info.id, Nearby { info, since });
+                }
+                Found::Down(name) => s.nearby.retain(|&id, _| instance(id) != name),
+            }
+        }
+        self.touch();
+        self.reconnect();
+    }
+
+    async fn maintain_loop(&self) {
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        let mut seconds = 0u64;
+        loop {
+            tick.tick().await;
+            seconds += 1;
+            let expired = {
+                let mut s = self.state();
+                let expired = s.everyone_until.is_some_and(|t| t <= Instant::now());
+                if expired {
+                    s.everyone_until = None;
+                    self.drop_strangers(&s);
+                }
+                expired
+            };
+            if expired {
+                self.announce();
+                self.touch();
+            }
+            self.reconnect();
+            if seconds.is_multiple_of(60) {
+                if let Some(read) = self.0.host.battery.clone() {
+                    let now = tokio::task::spawn_blocking(move || read()).await.ok().flatten();
+                    if std::mem::replace(&mut self.state().battery, now) != now {
+                        self.touch();
+                        self.broadcast_status();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Mantiene un enlace con cada dispositivo de confianza. Marca primero el de menor
+    /// identificador; el otro espera unos segundos por si el primero no puede.
+    fn reconnect(&self) {
+        let due: Vec<DeviceId> = {
+            let mut s = self.state();
+            let now = Instant::now();
+            let ids: Vec<DeviceId> = s.settings.trusted.keys().copied().collect();
+            ids.into_iter()
+                .filter(|&id| {
+                    let patient = self.id() > id
+                        && s.nearby.get(&id).is_some_and(|n| now - n.since < Duration::from_secs(5));
+                    let ready = s.dialing.get(&id).is_none_or(|t| *t <= now);
+                    let go = ready && !patient && s.link(id).is_none() && !s.addresses(id).is_empty();
+                    if go {
+                        let wait = if s.nearby.contains_key(&id) { 6 } else { 20 };
+                        s.dialing.insert(id, now + Duration::from_secs(wait));
+                    }
+                    go
+                })
+                .collect()
+        };
+        for id in due {
+            self.spawn(|n| async move {
+                if let Err(e) = n.connect(id).await {
+                    tracing::debug!("{id:?}: {e}");
+                }
+            });
+        }
+    }
+
+    // ---- Conexiones -----------------------------------------------------------
+
+    pub(crate) async fn connect(&self, id: DeviceId) -> Result<Connection> {
+        let addrs = {
+            let s = self.state();
+            if let Some(conn) = s.link(id) {
+                return Ok(conn);
+            }
+            s.addresses(id)
+        };
+        if addrs.is_empty() {
+            return Err(Error::Unreachable);
+        }
+        let conn = self.0.transport.dial(&addrs, Some(id)).await?;
+        self.adopt(conn.clone())?;
+        Ok(conn)
+    }
+
+    pub(crate) fn trusted_link(&self, id: DeviceId) -> Result<Connection> {
+        let s = self.state();
+        s.trusted(id).ok_or(Error::NotTrusted)?;
+        s.link(id).ok_or(Error::Unreachable)
+    }
+
+    async fn accept_loop(&self) {
+        while let Some(incoming) = self.0.transport.accept().await {
+            self.spawn(|n| async move {
+                let Ok(Ok(conn)) = tokio::time::timeout(Duration::from_secs(5), incoming).await else { return };
+                let Ok(id) = peer_id(&conn) else { return };
+                let welcome = {
+                    let s = n.state();
+                    s.trusted(id).is_some() || s.visibility() == Visibility::Everyone
+                };
+                if !welcome || id == n.id() {
+                    conn.close(VarInt::from_u32(1), b"not visible");
+                } else if let Err(e) = n.adopt(conn) {
+                    tracing::debug!("{id:?}: {e}");
+                }
+            });
+        }
+    }
+
+    /// Registra una conexión ya autenticada y atiende lo que pida el otro extremo.
+    fn adopt(&self, conn: Connection) -> Result<()> {
+        let id = peer_id(&conn)?;
+        {
+            let mut s = self.state();
+            let links = s.links.entry(id).or_default();
+            links.retain(|c| c.close_reason().is_none());
+            links.push(conn.clone());
+        }
+        self.remember_address(id, &conn);
+        self.touch();
+
+        let hello = conn.clone();
+        self.spawn(|n| async move { n.exchange_status(id, &hello).await });
+        let data = conn.clone();
+        self.spawn(|n| async move {
+            while let Ok(recv) = data.accept_uni().await {
+                n.spawn(|n| async move { n.receive_file(id, recv).await });
+            }
+        });
+        self.spawn(|n| async move {
+            while let Ok((send, recv)) = conn.accept_bi().await {
+                let conn = conn.clone();
+                n.spawn(|n| async move {
+                    if let Err(e) = n.handle(id, conn, send, recv).await {
+                        tracing::debug!("petición de {id:?}: {e}");
+                    }
+                });
+            }
+            n.on_disconnect(id);
+        });
+        Ok(())
+    }
+
+    fn on_disconnect(&self, id: DeviceId) {
+        {
+            let mut s = self.state();
+            if s.link(id).is_none() {
+                s.links.remove(&id);
+                s.dialing.remove(&id);
+                if let Some(status) = s.status.get_mut(&id) {
+                    status.headsets.clear();
+                }
+            }
+        }
+        self.touch();
+    }
+
+    fn drop_strangers(&self, s: &State) {
+        for (id, conn) in s.linked() {
+            if s.trusted(id).is_none() {
+                conn.close(VarInt::from_u32(1), b"not visible");
+            }
+        }
+    }
+
+    /// La conexión entrante sale del mismo socket en el que escucha el otro extremo,
+    /// así que su dirección sirve para volver a llamar.
+    fn remember_address(&self, id: DeviceId, conn: &Connection) {
+        let mut addr = conn.remote_address();
+        addr.set_ip(addr.ip().to_canonical());
+        let changed = match self.state().settings.trusted.get_mut(&id) {
+            Some(t) if t.last_addr != Some(addr) => {
+                t.last_addr = Some(addr);
+                true
+            }
+            _ => false,
+        };
+        if changed {
+            self.save();
+        }
+    }
+
+    pub(crate) fn my_status(&self) -> Status {
+        let s = self.state();
+        Status {
+            name: s.settings.name.clone(),
+            platform: Platform::current(),
+            form: self.0.host.form,
+            battery: s.battery.map(|b| b.0),
+            charging: s.battery.is_some_and(|b| b.1),
+            headsets: s.headsets.clone(),
+        }
+    }
+
+    /// A un desconocido solo se le dice el nombre y el tipo de equipo.
+    fn status_for(&self, id: DeviceId) -> Status {
+        let status = self.my_status();
+        if self.state().trusted(id).is_some() {
+            return status;
+        }
+        Status { name: status.name, platform: status.platform, form: status.form, ..Default::default() }
+    }
+
+    async fn exchange_status(&self, id: DeviceId, conn: &Connection) {
+        if let Ok(Reply::Status(theirs)) = request(conn, &Request::Status(self.status_for(id))).await {
+            self.on_status(id, theirs);
+        }
+    }
+
+    pub(crate) fn broadcast_status(&self) {
+        for (id, conn) in self.state().trusted_links() {
+            self.spawn(|n| async move { n.exchange_status(id, &conn).await });
+        }
+    }
+
+    fn on_status(&self, id: DeviceId, mut status: Status) {
+        status.name = clean_name(&status.name);
+        status.battery = status.battery.map(|b| b.min(100));
+        status.headsets.truncate(16);
+        let renamed = {
+            let mut s = self.state();
+            if s.link(id).is_none() {
+                return;
+            }
+            let renamed = s.settings.trusted.get_mut(&id).is_some_and(|t| {
+                let new = (status.name.clone(), status.platform, status.form);
+                let old = (std::mem::replace(&mut t.name, new.0.clone()), t.platform, t.form);
+                (t.platform, t.form) = (new.1, new.2);
+                old != new
+            });
+            s.status.insert(id, status);
+            renamed
+        };
+        if renamed { self.save() } else { self.touch() }
+    }
+
+    async fn handle(&self, id: DeviceId, conn: Connection, mut send: SendStream, mut recv: RecvStream) -> Result<()> {
+        let trust = self.state().trusted(id).map(|t| t.prefs);
+        let limit = if trust.is_some() { LIMIT_TRUSTED } else { LIMIT_STRANGER };
+        let req: Request = tokio::time::timeout(REPLY_TIMEOUT, recv_msg(&mut recv, limit))
+            .await
+            .map_err(|_| Error::Timeout)??;
+
+        let outcome = match (req, trust) {
+            (Request::Status(theirs), _) => {
+                self.on_status(id, theirs);
+                Ok(Reply::Status(self.status_for(id)))
+            }
+            (Request::Pair { commit, name, platform, form }, _) => {
+                return self.respond_pair(id, conn, send, recv, commit, (name, platform, form)).await;
+            }
+            (Request::Offer { transfer, name, files }, _) => {
+                return self.receive_offer(id, send, recv, transfer, name, files).await;
+            }
+            (_, None) => Err(Error::NotTrusted),
+            (Request::Clip(clip), Some(prefs)) => {
+                self.on_remote_clip(id, clip, prefs);
+                Ok(Reply::Ok)
+            }
+            (Request::ReleaseHeadset { address, auto }, Some(prefs)) if prefs.headsets => {
+                self.release_headset(id, &address, auto).await.map(|_| Reply::Ok)
+            }
+            (Request::TakeHeadset { address }, Some(prefs)) if prefs.headsets => {
+                self.take_headset(&address).await.map(|_| Reply::Ok)
+            }
+            (Request::ReleaseHeadset { .. } | Request::TakeHeadset { .. }, _) => {
+                Err(Error::HeadsetBusy("este equipo no comparte sus cascos".into()))
+            }
+            (Request::OpenUrl { url }, _) => {
+                if is_web_url(&url) {
+                    let from = self.state().name_of(id);
+                    self.emit(Event::OpenUrl { from, url });
+                    Ok(Reply::Ok)
+                } else {
+                    Err(Error::Protocol("enlace".into()))
+                }
+            }
+            (Request::Unpair, _) => {
+                self.distrust(id);
+                Ok(Reply::Ok)
+            }
+        };
+        let reply = outcome.unwrap_or_else(|e| Reply::Err(e.to_string()));
+        send_msg(&mut send, &reply).await?;
+        send.finish()?;
+        Ok(())
+    }
+
+    // ---- Emparejado -----------------------------------------------------------
+
+    fn trust(&self, id: DeviceId, conn: &Connection) {
+        {
+            let mut s = self.state();
+            let (platform, form) = s.look_of(id);
+            let name = s.name_of(id);
+            let entry = s.settings.trusted.entry(id).or_default();
+            *entry = Trusted { name, platform, form, ..entry.clone() };
+        }
+        self.remember_address(id, conn);
+        self.save();
+        let conn = conn.clone();
+        // Ahora sí: batería y cascos.
+        self.spawn(|n| async move { n.exchange_status(id, &conn).await });
+    }
+
+    fn distrust(&self, id: DeviceId) {
+        {
+            let mut s = self.state();
+            s.settings.trusted.remove(&id);
+            s.status.remove(&id);
+            s.clips.retain(|(c, _)| c.origin != id);
+            for t in s.transfers.iter().filter(|t| t.peer == id) {
+                t.cancel.cancel();
+            }
+            if let Some(conn) = s.link(id) {
+                // Deja salir la respuesta antes de cerrar.
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    conn.close(VarInt::from_u32(2), b"unpaired");
+                });
+            }
+        }
+        self.save();
+    }
+
+    fn introduce(&self, id: DeviceId, (name, platform, form): (String, Platform, Form)) {
+        let status = Status { name: clean_name(&name), platform, form, ..Default::default() };
+        self.state().status.insert(id, status);
+    }
+
+    async fn pair_over(&self, conn: Connection) -> Result<()> {
+        let id = peer_id(&conn)?;
+        let (mut send, mut recv) = conn.open_bi().await?;
+        let mine = pairing::nonce();
+        let me = self.my_status();
+        let req = Request::Pair { commit: pairing::commit(&mine), name: me.name, platform: me.platform, form: me.form };
+        send_msg(&mut send, &req).await?;
+        let msg = tokio::time::timeout(REPLY_TIMEOUT, recv_msg(&mut recv, LIMIT_STRANGER)).await;
+        let PairMsg::Nonce { nonce, name, platform, form } = msg.map_err(|_| Error::Timeout)?.map_err(|_| Error::Declined)?
+        else {
+            return Err(Error::BadPairing);
+        };
+        self.introduce(id, (name, platform, form));
+        send_msg(&mut send, &PairMsg::Reveal { nonce: mine }).await?;
+        let code = pairing::code(self.id(), id, &mine, &nonce);
+        self.settle_pair(id, &conn, send, recv, code).await
+    }
+
+    async fn respond_pair(
+        &self, id: DeviceId, conn: Connection, mut send: SendStream, mut recv: RecvStream, commit: [u8; 32],
+        who: (String, Platform, Form),
+    ) -> Result<()> {
+        {
+            let s = self.state();
+            let busy = s.prompts.iter().any(|(p, _)| matches!(p.kind, PromptKind::Pair { .. }));
+            if s.visibility() != Visibility::Everyone || busy {
+                return Err(Error::Declined); // cerrar el stream ya comunica el rechazo
+            }
+        }
+        self.introduce(id, who);
+        let mine = pairing::nonce();
+        let me = self.my_status();
+        send_msg(&mut send, &PairMsg::Nonce { nonce: mine, name: me.name, platform: me.platform, form: me.form }).await?;
+        let msg = tokio::time::timeout(REPLY_TIMEOUT, recv_msg(&mut recv, LIMIT_STRANGER)).await;
+        match msg.map_err(|_| Error::Timeout)?? {
+            PairMsg::Reveal { nonce } if pairing::commit(&nonce) == commit => {
+                let code = pairing::code(id, self.id(), &nonce, &mine);
+                self.settle_pair(id, &conn, send, recv, code).await
+            }
+            _ => Err(Error::BadPairing),
+        }
+    }
+
+    /// Muestra el código en los dos lados y solo confía si las dos personas aceptan.
+    async fn settle_pair(
+        &self, id: DeviceId, conn: &Connection, mut send: SendStream, mut recv: RecvStream, code: String,
+    ) -> Result<()> {
+        let (prompt, mine) = self.ask(id, PromptKind::Pair { code, answered: false });
+        let _cleanup = Cleanup(self.clone(), prompt);
+        let theirs = async {
+            match recv_msg(&mut recv, LIMIT_STRANGER).await {
+                Ok(PairMsg::Verdict(v)) => v,
+                _ => false,
+            }
+        };
+        tokio::pin!(theirs);
+        let decision = tokio::time::timeout(PROMPT_TIMEOUT, async {
+            let mut mine = mine;
+            let (mut a, mut b) = (None, None);
+            loop {
+                tokio::select! {
+                    v = &mut mine, if a.is_none() => {
+                        let v = v.unwrap_or(false);
+                        let _ = send_msg(&mut send, &PairMsg::Verdict(v)).await;
+                        a = Some(v);
+                    }
+                    v = &mut theirs, if b.is_none() => b = Some(v),
+                }
+                match (a, b) {
+                    (Some(true), Some(true)) => return true,
+                    (Some(false), _) | (_, Some(false)) => return false,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .map_err(|_| Error::Timeout)?;
+        let _ = send.finish();
+        if !decision {
+            return Err(Error::Declined);
+        }
+        self.trust(id, conn);
+        Ok(())
+    }
+
+    // ---- Preguntas ------------------------------------------------------------
+
+    pub(crate) fn ask(&self, id: DeviceId, kind: PromptKind) -> (u64, oneshot::Receiver<bool>) {
+        let (tx, rx) = oneshot::channel();
+        let prompt = {
+            let mut s = self.state();
+            let (platform, form) = s.look_of(id);
+            let prompt = Prompt {
+                id: pairing::random_u64(),
+                device: id,
+                device_name: s.name_of(id),
+                platform,
+                form,
+                trusted: s.trusted(id).is_some(),
+                kind,
+            };
+            s.prompts.push((prompt.clone(), Some(tx)));
+            prompt
+        };
+        let prompt_id = prompt.id;
+        self.emit(Event::Prompt(prompt));
+        self.touch();
+        (prompt_id, rx)
+    }
+
+    pub(crate) async fn ask_and_wait(&self, id: DeviceId, kind: PromptKind) -> bool {
+        let (prompt, rx) = self.ask(id, kind);
+        let _cleanup = Cleanup(self.clone(), prompt);
+        matches!(tokio::time::timeout(PROMPT_TIMEOUT, rx).await, Ok(Ok(true)))
+    }
+
+    // ---- Portapapeles ---------------------------------------------------------
+
+    fn watch_clipboard(&self) {
+        let backend = self.0.host.clipboard.clone().expect("comprobado");
+        let (tx, rx) = std_mpsc::channel::<ClipContent>();
+        let _ = self.0.clip_writes.set(tx);
+        let (weak, rt) = (Arc::downgrade(&self.0), tokio::runtime::Handle::current());
+        let read = |b: &dyn Clipboard| match b.read() {
+            ClipRead::Content(c) if c.within_limits() => Some(c),
+            _ => None,
+        };
+        std::thread::Builder::new()
+            .name("nexo-clipboard".into())
+            .spawn(move || {
+                let mut count = backend.change_count();
+                let mut last = read(&*backend).map(|c| c.fingerprint());
+                loop {
+                    let write = match rx.recv_timeout(CLIP_POLL) {
+                        Ok(content) => Some(content),
+                        Err(std_mpsc::RecvTimeoutError::Timeout) => None,
+                        Err(std_mpsc::RecvTimeoutError::Disconnected) => return,
+                    };
+                    let Some(inner) = weak.upgrade() else { return };
+                    if inner.stop.is_cancelled() {
+                        return;
+                    }
+                    if let Some(content) = write {
+                        if let Err(e) = backend.write(&content) {
+                            tracing::warn!("portapapeles: {e}");
+                        }
+                        // Se relee porque el sistema puede normalizar el contenido y,
+                        // sin esto, lo tomaríamos por una copia nueva: eco infinito.
+                        last = read(&*backend).map(|c| c.fingerprint()).or(Some(content.fingerprint()));
+                        count = backend.change_count();
+                        continue;
+                    }
+                    let now = backend.change_count();
+                    if now.is_some() && now == count {
+                        continue;
+                    }
+                    count = now;
+                    let Some(content) = read(&*backend) else { continue };
+                    let print = content.fingerprint();
+                    if last != Some(print) {
+                        last = Some(print);
+                        let _guard = rt.enter();
+                        Nexo(inner).on_local_clip(content);
+                    }
+                }
+            })
+            .expect("hilo del portapapeles");
+    }
+
+    fn on_local_clip(&self, content: ClipContent) {
+        let me = self.id();
+        let (clip, targets) = {
+            let mut s = self.state();
+            if !s.settings.clipboard {
+                return;
+            }
+            s.clock += 1;
+            let clip = Clip { id: pairing::random_u64(), origin: me, clock: s.clock, content };
+            s.push_clip(clip.clone());
+            let mut targets = s.trusted_links();
+            targets.retain(|(id, _)| s.trusted(*id).is_some_and(|t| t.prefs.clipboard));
+            (clip, targets)
+        };
+        self.touch();
+        for (id, conn) in targets {
+            let req = Request::Clip(clip.clone());
+            self.spawn(|_| async move {
+                if let Err(e) = request(&conn, &req).await {
+                    tracing::debug!("portapapeles hacia {id:?}: {e}");
+                }
+            });
+        }
+    }
+
+    fn on_remote_clip(&self, from: DeviceId, clip: Clip, prefs: DevicePrefs) {
+        let name = {
+            let mut s = self.state();
+            let newest = s.clips.front().map(|(c, _)| (c.clock, c.origin));
+            if !s.settings.clipboard || !prefs.clipboard || clip.origin != from || !clip.content.within_limits() {
+                return;
+            }
+            s.clock = s.clock.max(clip.clock);
+            if newest.is_some_and(|n| (clip.clock, clip.origin) <= n) {
+                return;
+            }
+            s.push_clip(clip.clone());
+            s.name_of(from)
+        };
+        if let Some(tx) = self.0.clip_writes.get() {
+            let _ = tx.send(clip.content);
+        }
+        self.emit(Event::ClipReceived { from: name });
+        self.touch();
+    }
+}
+
+impl State {
+    fn push_clip(&mut self, clip: Clip) {
+        let print = clip.content.fingerprint();
+        self.clips.retain(|(c, _)| c.content.fingerprint() != print);
+        self.clips.push_front((clip, now_ms()));
+        self.clips.truncate(CLIP_HISTORY);
+    }
+}
+
+/// Retira la pregunta de la pantalla pase lo que pase con la petición.
+struct Cleanup(Nexo, u64);
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        self.0.state().prompts.retain(|(p, _)| p.id != self.1);
+        self.0.touch();
+    }
+}
+
+pub(crate) async fn request(conn: &Connection, req: &Request) -> Result<Reply> {
+    // Conectar unos cascos puede llevar varios intentos de varios segundos.
+    let limit = if matches!(req, Request::TakeHeadset { .. }) { REPLY_TIMEOUT * 3 } else { REPLY_TIMEOUT };
+    tokio::time::timeout(limit, async {
+        let (mut send, mut recv) = conn.open_bi().await?;
+        send_msg(&mut send, req).await?;
+        let _ = send.finish();
+        recv_msg(&mut recv, LIMIT_STRANGER).await
+    })
+    .await
+    .map_err(|_| Error::Timeout)?
+}
+
+pub(crate) fn expect_ok(reply: Reply) -> Result<()> {
+    match reply {
+        Reply::Err(e) => Err(Error::Remote(e)),
+        _ => Ok(()),
+    }
+}
+
+/// Los nombres llegan de otros equipos: sin controles y con longitud acotada.
+pub(crate) fn clean_name(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(48).collect();
+    let name = name.trim();
+    if name.is_empty() { "Sin nombre".into() } else { name.into() }
+}
+
+fn is_web_url(url: &str) -> bool {
+    let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://"))
+        && url.len() < 8192
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+fn clip_view(clip: &Clip, at: u64) -> ClipView {
+    let (image, text) = match &clip.content {
+        ClipContent::Text { text } => (None, text.trim().chars().take(400).collect()),
+        ClipContent::Image { width, height, .. } => (Some((*width, *height)), String::new()),
+    };
+    ClipView { id: clip.id, origin: clip.origin, at, image, text }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Borra los parciales abandonados hace más de una semana.
+fn sweep_partials(downloads: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(partial_dir(downloads)) else { return };
+    for entry in entries.flatten() {
+        let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        let ours = entry.path().extension().is_some_and(|e| e == "nexo-part");
+        if ours && old.is_some_and(|age| age > Duration::from_secs(7 * 86_400)) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_web_links_open() {
+    assert!(is_web_url("https://ejemplo.es/a?b=1"));
+    for bad in ["file:///etc/passwd", "javascript:alert(1)", "ms-msdt:/id", "https://a b", "http"] {
+        assert!(!is_web_url(bad), "{bad}");
+    }
+}

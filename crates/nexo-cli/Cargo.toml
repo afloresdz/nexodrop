@@ -1,0 +1,18 @@
+[package]
+name = "nexo-cli"
+description = "Cliente de consola: útil en servidores y para probar entre equipos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "nexo-cli"
+path = "src/main.rs"
+
+[dependencies]
+nexo-core = { workspace = true }
+nexo-platform = { workspace = true }
+anyhow = { workspace = true }
+tokio = { workspace = true }
+tracing-subscriber = { workspace = true }
+whoami = "1"

@@ -1,0 +1,433 @@
+//! Pruebas extremo a extremo: motores reales hablando por QUIC en la máquina local.
+
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use tempfile::TempDir;
+
+use crate::*;
+
+struct Peer {
+    nexo: Nexo,
+    dir: TempDir,
+    clip: Arc<FakeClipboard>,
+}
+
+impl Peer {
+    fn downloads(&self) -> std::path::PathBuf {
+        self.dir.path().join("descargas")
+    }
+    fn addr(&self) -> std::net::SocketAddr {
+        ([127, 0, 0, 1], self.nexo.port()).into()
+    }
+}
+
+#[derive(Default)]
+struct FakeClipboard {
+    inner: Mutex<(u64, Option<ClipContent>, bool)>,
+}
+
+impl FakeClipboard {
+    fn copy(&self, content: ClipContent, concealed: bool) {
+        let mut i = self.inner.lock().unwrap();
+        *i = (i.0 + 1, Some(content), concealed);
+    }
+    fn text(&self) -> String {
+        match &self.inner.lock().unwrap().1 {
+            Some(ClipContent::Text { text }) => text.clone(),
+            _ => String::new(),
+        }
+    }
+}
+
+impl Clipboard for FakeClipboard {
+    fn change_count(&self) -> Option<u64> {
+        Some(self.inner.lock().unwrap().0)
+    }
+    fn read(&self) -> ClipRead {
+        match &*self.inner.lock().unwrap() {
+            (_, _, true) => ClipRead::Concealed,
+            (_, Some(c), _) => ClipRead::Content(c.clone()),
+            _ => ClipRead::Empty,
+        }
+    }
+    fn write(&self, content: &ClipContent) -> std::io::Result<()> {
+        // Imita a Windows, que cambia los saltos de línea al guardar.
+        let content = match content {
+            ClipContent::Text { text } => ClipContent::text(text.replace('\n', "\r\n")),
+            other => other.clone(),
+        };
+        self.copy(content, false);
+        Ok(())
+    }
+}
+
+/// Unos cascos sin multipunto: solo aceptan una conexión y no se dejan robar.
+#[derive(Default)]
+struct Air {
+    holder: Mutex<Option<&'static str>>,
+}
+
+struct FakeAudio {
+    me: &'static str,
+    air: Arc<Air>,
+    playing: Mutex<bool>,
+    call: Mutex<bool>,
+    broken: bool,
+}
+
+const MAC: &str = "AC:80:0A:11:22:33";
+
+impl AudioRouter for FakeAudio {
+    fn headsets(&self) -> std::io::Result<Vec<Headset>> {
+        let connected = *self.air.holder.lock().unwrap() == Some(self.me);
+        Ok(vec![Headset { address: MAC.into(), name: "WH-1000XM5".into(), connected, battery: Some(80) }])
+    }
+    fn connect(&self, _: &str) -> std::io::Result<()> {
+        let mut h = self.air.holder.lock().unwrap();
+        if self.broken || h.is_some_and(|h| h != self.me) {
+            return Err(std::io::Error::other("página sin respuesta"));
+        }
+        *h = Some(self.me);
+        Ok(())
+    }
+    fn disconnect(&self, _: &str) -> std::io::Result<()> {
+        *self.air.holder.lock().unwrap() = None;
+        Ok(())
+    }
+    fn playing(&self) -> bool {
+        *self.playing.lock().unwrap()
+    }
+    fn in_call(&self) -> bool {
+        *self.call.lock().unwrap()
+    }
+}
+
+async fn peer(name: &str) -> Peer {
+    peer_with(name, None, false).await
+}
+
+async fn peer_with(name: &str, audio: Option<Arc<FakeAudio>>, discovery: bool) -> Peer {
+    let _ = tracing_subscriber::fmt().with_env_filter("nexo_core=debug").with_test_writer().try_init();
+    let dir = tempfile::tempdir().unwrap();
+    let clip = Arc::new(FakeClipboard::default());
+    let options = Options {
+        data_dir: dir.path().join("datos"),
+        name: name.into(),
+        downloads: dir.path().join("descargas"),
+        port: 0,
+        discovery,
+    };
+    let host = Host { clipboard: Some(clip.clone()), audio: audio.map(|a| a as _), ..Default::default() };
+    Peer { nexo: Nexo::start(options, host).await.unwrap(), dir, clip }
+}
+
+async fn until(what: &str, mut ok: impl FnMut() -> bool) {
+    for _ in 0..500 {
+        if ok() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("no ocurrió: {what}");
+}
+
+fn pair_code(n: &Nexo) -> Option<(u64, String)> {
+    n.snapshot().prompts.iter().find_map(|p| match &p.kind {
+        PromptKind::Pair { code, .. } => Some((p.id, code.clone())),
+        _ => None,
+    })
+}
+
+async fn start_pairing(a: &Peer, b: &Peer) -> (tokio::task::JoinHandle<Result<DeviceId>>, u64, u64) {
+    b.nexo.set_visibility(Visibility::Everyone);
+    let (na, addr) = (a.nexo.clone(), b.addr());
+    let task = tokio::spawn(async move { na.pair_with_address(addr).await });
+    until("ambos ven un código", || pair_code(&a.nexo).is_some() && pair_code(&b.nexo).is_some()).await;
+    let ((pa, ca), (pb, cb)) = (pair_code(&a.nexo).unwrap(), pair_code(&b.nexo).unwrap());
+    assert_eq!(ca, cb, "el código debe coincidir en las dos pantallas");
+    assert_eq!(ca.len(), 6);
+    (task, pa, pb)
+}
+
+async fn pair(a: &Peer, b: &Peer) {
+    let (task, pa, pb) = start_pairing(a, b).await;
+    a.nexo.answer(pa, true);
+    b.nexo.answer(pb, true);
+    task.await.unwrap().unwrap();
+    b.nexo.set_visibility(Visibility::Trusted);
+    let online = |x: &Peer, y: &Peer| {
+        let id = y.nexo.id();
+        x.nexo.snapshot().devices.iter().any(|d| d.id == id && d.trusted && d.online)
+    };
+    until("ambos conectados", || online(a, b) && online(b, a)).await;
+}
+
+fn transfer(n: &Nexo) -> TransferView {
+    n.snapshot().transfers.first().cloned().expect("transferencia")
+}
+
+fn write(path: &Path, size: usize) -> Vec<u8> {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let data: Vec<u8> = (0..size).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+    std::fs::write(path, &data).unwrap();
+    data
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_needs_both_people() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    let (task, pa, pb) = start_pairing(&a, &b).await;
+    a.nexo.answer(pa, true);
+    b.nexo.answer(pb, false);
+    assert!(matches!(task.await.unwrap(), Err(Error::Declined)));
+    for p in [&a, &b] {
+        assert!(p.nexo.snapshot().devices.iter().all(|d| !d.trusted));
+        assert!(p.nexo.snapshot().prompts.is_empty());
+    }
+    pair(&a, &b).await;
+    assert_eq!(b.nexo.snapshot().devices[0].name, "Mac");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn strangers_cannot_reach_a_private_device() {
+    let (a, b) = (peer("Extraño").await, peer("PC").await);
+    let res = a.nexo.pair_with_address(b.addr()).await;
+    assert!(res.is_err(), "{res:?}");
+    assert!(b.nexo.snapshot().prompts.is_empty());
+    assert!(b.nexo.snapshot().devices.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_known_device_reconnects_after_restart_without_mdns() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    pair(&a, &b).await;
+    a.nexo.shutdown();
+    let id = a.nexo.id();
+    let options = Options {
+        data_dir: a.dir.path().join("datos"),
+        name: "ignorado".into(),
+        downloads: a.downloads(),
+        port: 0,
+        discovery: false,
+    };
+    let again = Nexo::start(options, Host::default()).await.unwrap();
+    assert_eq!(again.id(), id);
+    until("reconecta solo", || again.snapshot().devices.iter().any(|d| d.trusted && d.online)).await;
+    assert_eq!(again.snapshot().me.name, "Mac");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_and_folders_arrive_intact() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    pair(&a, &b).await;
+    let src = a.dir.path().join("origen");
+    let photo = write(&src.join("foto.jpg"), 3_000_000);
+    write(&src.join("vacio.txt"), 0);
+    let deep = write(&src.join("viaje/día 1/vídeo.mov"), 9_000_001);
+    write(&src.join("viaje/notas.txt"), 12);
+
+    for round in ["", " (2)"] {
+        let paths = vec![src.join("foto.jpg"), src.join("vacio.txt"), src.join("viaje")];
+        a.nexo.send(b.nexo.id(), paths);
+        until("termina", || transfer(&a.nexo).state.finished() && transfer(&b.nexo).state.finished()).await;
+        let (out, inc) = (transfer(&a.nexo), transfer(&b.nexo));
+        assert_eq!((out.state, inc.state), (TransferState::Done, TransferState::Done), "{out:?} {inc:?}");
+        assert_eq!((inc.files, inc.done), (4, 12_000_013));
+        assert_eq!(inc.paths.len(), 3, "{:?}", inc.paths);
+        let d = b.downloads();
+        assert_eq!(std::fs::read(d.join(format!("foto{round}.jpg"))).unwrap(), photo);
+        assert_eq!(std::fs::read(d.join(format!("viaje{round}/día 1/vídeo.mov"))).unwrap(), deep);
+        assert!(d.join(format!("vacio{round}.txt")).exists());
+        assert!(!d.join(".nexo-partial").exists());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupted_transfer_resumes_and_a_damaged_one_is_caught() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    pair(&a, &b).await;
+    let file = a.dir.path().join("grande.bin");
+    let data = write(&file, 40_000_000);
+
+    // Simula un corte: el receptor conserva los primeros 25 MB.
+    let meta = std::fs::metadata(&file).unwrap().modified().unwrap();
+    let offered = crate::protocol::OfferedFile {
+        path: "grande.bin".into(),
+        size: data.len() as u64,
+        modified: meta.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
+    };
+    let partial = crate::files::partial_path(&b.downloads(), a.nexo.id(), &offered);
+    std::fs::create_dir_all(partial.parent().unwrap()).unwrap();
+    let mut damaged = data[..25_000_000].to_vec();
+    damaged[1000] ^= 1;
+    std::fs::write(&partial, &damaged).unwrap();
+
+    let send = || async {
+        a.nexo.send(b.nexo.id(), vec![file.clone()]);
+        until("termina", || transfer(&a.nexo).state.finished() && transfer(&b.nexo).state.finished()).await;
+        transfer(&a.nexo)
+    };
+    let bad = send().await;
+    assert_eq!(bad.state, TransferState::Failed);
+    assert!(bad.error.unwrap().contains("dañado"));
+    assert!(!b.downloads().join("grande.bin").exists() && !partial.exists());
+
+    std::fs::create_dir_all(partial.parent().unwrap()).unwrap();
+    std::fs::write(&partial, &data[..25_000_000]).unwrap();
+    assert_eq!(send().await.state, TransferState::Done);
+    assert_eq!(std::fs::read(b.downloads().join("grande.bin")).unwrap(), data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stranger_must_be_accepted_and_cancelling_leaves_nothing() {
+    let (a, b) = (peer("Vecino").await, peer("PC").await);
+    b.nexo.set_visibility(Visibility::Everyone);
+    a.nexo.connect_address(b.addr()).await.unwrap();
+    let file = a.dir.path().join("x.bin");
+    write(&file, 1000);
+    let asked = |b: &Peer| b.nexo.snapshot().prompts.first().map(|p| p.id);
+
+    a.nexo.send(b.nexo.id(), vec![file.clone()]);
+    until("pregunta", || asked(&b).is_some()).await;
+    assert!(!b.nexo.snapshot().prompts[0].trusted);
+    assert_eq!(b.nexo.snapshot().prompts[0].device_name, "Vecino");
+    b.nexo.answer(asked(&b).unwrap(), false);
+    until("rechazado", || transfer(&a.nexo).state == TransferState::Declined).await;
+
+    let id = a.nexo.send(b.nexo.id(), vec![file.clone()]);
+    until("pregunta", || asked(&b).is_some()).await;
+    a.nexo.cancel(id);
+    until("cancelado en ambos", || {
+        transfer(&a.nexo).state == TransferState::Cancelled && transfer(&b.nexo).state == TransferState::Cancelled
+    })
+    .await;
+    until("la pregunta desaparece", || asked(&b).is_none()).await;
+    assert!(!b.downloads().join("x.bin").exists());
+
+    // Un desconocido no puede tocar nada más, aunque sea visible.
+    a.clip.copy(ClipContent::text("spam"), false);
+    assert!(a.nexo.open_url(b.nexo.id(), "https://ejemplo.es").await.is_err());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(b.clip.text(), "");
+    // Y al cerrar la visibilidad se corta su conexión.
+    b.nexo.set_visibility(Visibility::Trusted);
+    until("fuera", || b.nexo.snapshot().devices.is_empty()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clipboard_is_shared_without_echo() {
+    let (a, b, c) = (peer("Mac").await, peer("PC").await, peer("Portátil").await);
+    pair(&a, &b).await;
+    pair(&a, &c).await;
+    pair(&b, &c).await;
+
+    a.clip.copy(ClipContent::text("hola\nmundo"), false);
+    until("llega a todos", || b.clip.text() == "hola\r\nmundo" && c.clip.text() == "hola\r\nmundo").await;
+    let counts = || [&a, &b, &c].map(|p| p.clip.inner.lock().unwrap().0);
+    let before = counts();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(counts(), before, "nadie debe reescribir el portapapeles");
+
+    b.clip.copy(ClipContent::text("segunda"), false);
+    until("vuelve", || a.clip.text() == "segunda" && c.clip.text() == "segunda").await;
+
+    b.clip.copy(ClipContent::text("contraseña"), true);
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!(a.clip.text(), "segunda");
+    assert!(b.nexo.snapshot().clips.iter().all(|c| c.text != "contraseña"));
+
+    a.nexo.set_prefs(b.nexo.id(), DevicePrefs { clipboard: false, ..Default::default() }).unwrap();
+    a.clip.copy(ClipContent::text("solo C"), false);
+    until("llega a C", || c.clip.text() == "solo C").await;
+    assert_eq!(b.clip.text(), "contraseña");
+}
+
+async fn audio_pair(broken_pc: bool) -> (Peer, Peer, Arc<FakeAudio>, Arc<FakeAudio>, Arc<Air>) {
+    let air = Arc::new(Air { holder: Mutex::new(Some("mac")) });
+    let audio = |me, broken| {
+        Arc::new(FakeAudio { me, air: air.clone(), playing: Mutex::new(false), call: Mutex::new(false), broken })
+    };
+    let (mac, pc) = (audio("mac", false), audio("pc", broken_pc));
+    let a = peer_with("Mac", Some(mac.clone()), false).await;
+    let b = peer_with("PC", Some(pc.clone()), false).await;
+    pair(&a, &b).await;
+    until("B sabe quién los tiene", || b.nexo.snapshot().headsets.first().is_some_and(|h| h.on == Some(a.nexo.id()))).await;
+    (a, b, mac, pc, air)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn headphones_move_on_request_but_never_during_a_call() {
+    let (a, b, mac, _pc, air) = audio_pair(false).await;
+    assert_eq!(b.nexo.snapshot().headsets[0].known.len(), 2);
+
+    *mac.call.lock().unwrap() = true;
+    let refused = b.nexo.take_headset(MAC).await.unwrap_err();
+    assert!(refused.to_string().contains("llamada"), "{refused}");
+    assert_eq!(*air.holder.lock().unwrap(), Some("mac"));
+
+    *mac.call.lock().unwrap() = false;
+    b.nexo.take_headset(MAC).await.unwrap();
+    assert_eq!(*air.holder.lock().unwrap(), Some("pc"));
+    until("A lo ve", || a.nexo.snapshot().headsets[0].on == Some(b.nexo.id())).await;
+
+    // Y desde B se pueden devolver a A.
+    b.nexo.move_headset(MAC, a.nexo.id()).await.unwrap();
+    assert_eq!(*air.holder.lock().unwrap(), Some("mac"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn headphones_follow_the_sound() {
+    let (a, b, mac, pc, air) = audio_pair(false).await;
+    *mac.playing.lock().unwrap() = true;
+    *pc.playing.lock().unwrap() = true;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(*air.holder.lock().unwrap(), Some("mac"), "no se roban mientras suena algo allí");
+
+    *mac.playing.lock().unwrap() = false;
+    *pc.playing.lock().unwrap() = false;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    *pc.playing.lock().unwrap() = true;
+    until("los cascos siguen al sonido", || *air.holder.lock().unwrap() == Some("pc")).await;
+    drop((a, b));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn headphones_go_back_if_the_move_fails() {
+    let (_a, b, _mac, _pc, air) = audio_pair(true).await;
+    assert!(b.nexo.take_headset(MAC).await.is_err());
+    assert_eq!(*air.holder.lock().unwrap(), Some("mac"));
+    assert!(!b.nexo.snapshot().headsets[0].moving);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forgetting_works_on_both_sides() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    pair(&a, &b).await;
+    a.nexo.forget(b.nexo.id()).await.unwrap();
+    until("ambos olvidan", || {
+        a.nexo.snapshot().devices.is_empty() && b.nexo.snapshot().devices.iter().all(|d| !d.trusted)
+    })
+    .await;
+    assert!(a.nexo.open_url(b.nexo.id(), "https://ejemplo.es").await.is_err());
+}
+
+/// Rendimiento en bucle local: `cargo test --release -p nexo-core -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn throughput() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    pair(&a, &b).await;
+    let file = a.dir.path().join("2gb.bin");
+    write(&file, 2_000_000_000);
+    let t = std::time::Instant::now();
+    a.nexo.send(b.nexo.id(), vec![file]);
+    while !transfer(&a.nexo).state.finished() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(transfer(&a.nexo).state, TransferState::Done);
+    println!("{:.0} MB/s", 2000.0 / t.elapsed().as_secs_f64());
+}

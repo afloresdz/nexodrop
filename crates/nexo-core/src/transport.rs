@@ -1,0 +1,241 @@
+//! QUIC con TLS 1.3 mutuo. Los certificados son autofirmados: el handshake prueba la
+//! posesión de la clave y la confianza se decide después comparando el `DeviceId`.
+
+use std::{net::{Ipv6Addr, SocketAddr, UdpSocket}, sync::Arc, time::Duration};
+
+use quinn::{
+    Connection, Endpoint, IdleTimeout, TransportConfig, VarInt,
+    crypto::rustls::{QuicClientConfig, QuicServerConfig},
+};
+use rustls::{
+    DigitallySignedStruct, DistinguishedName, SignatureScheme,
+    client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
+    crypto::{CryptoProvider, verify_tls13_signature},
+    pki_types::{CertificateDer, ServerName, UnixTime},
+    server::danger::{ClientCertVerified, ClientCertVerifier},
+};
+use serde::{Serialize, de::DeserializeOwned};
+
+use crate::{
+    error::{Error, Result},
+    identity::{DeviceId, Identity},
+};
+
+const ALPN: &[u8] = b"nexo/1";
+const DIAL_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// Comprueba la firma del handshake y, si se conoce, que la clave sea la esperada.
+#[derive(Debug)]
+struct PeerVerifier {
+    provider: Arc<CryptoProvider>,
+    expected: Option<DeviceId>,
+}
+
+impl PeerVerifier {
+    fn check(&self, cert: &CertificateDer<'_>) -> Result<(), rustls::Error> {
+        let bad = || rustls::Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure);
+        let id = DeviceId::from_certificate(cert).map_err(|_| bad())?;
+        match self.expected {
+            Some(expected) if expected != id => Err(bad()),
+            _ => Ok(()),
+        }
+    }
+
+    fn signature(
+        &self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls13_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+    }
+}
+
+fn no_tls12() -> Result<HandshakeSignatureValid, rustls::Error> {
+    Err(rustls::Error::PeerIncompatible(rustls::PeerIncompatible::Tls12NotOffered))
+}
+
+impl ServerCertVerifier for PeerVerifier {
+    fn verify_server_cert(
+        &self, cert: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        self.check(cert).map(|_| ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(
+        &self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        no_tls12()
+    }
+    fn verify_tls13_signature(
+        &self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.signature(m, c, d)
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        vec![SignatureScheme::ED25519]
+    }
+}
+
+impl ClientCertVerifier for PeerVerifier {
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        &[]
+    }
+    fn verify_client_cert(
+        &self, cert: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: UnixTime,
+    ) -> Result<ClientCertVerified, rustls::Error> {
+        self.check(cert).map(|_| ClientCertVerified::assertion())
+    }
+    fn verify_tls12_signature(
+        &self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        no_tls12()
+    }
+    fn verify_tls13_signature(
+        &self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.signature(m, c, d)
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        vec![SignatureScheme::ED25519]
+    }
+}
+
+pub(crate) struct Transport {
+    endpoint: Endpoint,
+    identity: Arc<Identity>,
+    provider: Arc<CryptoProvider>,
+}
+
+impl Transport {
+    pub fn bind(identity: Arc<Identity>, port: u16) -> Result<Self> {
+        // `ring` compila sin dependencias en los cinco sistemas. Pasar a aws-lc-rs añadiría
+        // intercambio de claves poscuántico; está anotado en docs/ARQUITECTURA.md.
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let verifier = Arc::new(PeerVerifier { provider: provider.clone(), expected: None });
+        let mut tls = rustls::ServerConfig::builder_with_provider(provider.clone())
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .with_client_cert_verifier(verifier)
+            .with_single_cert(vec![identity.cert.clone()], identity.private_key())?;
+        tls.alpn_protocols = vec![ALPN.into()];
+        let crypto = QuicServerConfig::try_from(tls).map_err(|e| Error::Net(e.to_string()))?;
+        let mut server = quinn::ServerConfig::with_crypto(Arc::new(crypto));
+        server.transport_config(Arc::new(transport_config()));
+        server.max_incoming(64);
+
+        // Doble pila si el sistema tiene IPv6; si no, solo IPv4.
+        let endpoint = Endpoint::server(server.clone(), (Ipv6Addr::UNSPECIFIED, port).into())
+            .or_else(|_| {
+                let socket = UdpSocket::bind(("0.0.0.0", port))?;
+                Endpoint::new(Default::default(), Some(server), socket, Arc::new(quinn::TokioRuntime))
+            })?;
+        Ok(Self { endpoint, identity, provider })
+    }
+
+    pub fn port(&self) -> u16 {
+        self.endpoint.local_addr().map(|a| a.port()).unwrap_or_default()
+    }
+
+    /// Prueba las direcciones conocidas en paralelo y se queda con la primera que responda.
+    pub async fn dial(&self, addrs: &[SocketAddr], expected: Option<DeviceId>) -> Result<Connection> {
+        let mut attempts = tokio::task::JoinSet::new();
+        for &addr in addrs {
+            let config = self.client_config(expected)?;
+            let endpoint = self.endpoint.clone();
+            attempts.spawn(async move {
+                let addr = map_for(&endpoint, addr);
+                let connecting = endpoint.connect_with(config, addr, "nexo.local")?;
+                tokio::time::timeout(DIAL_TIMEOUT, connecting)
+                    .await
+                    .map_err(|_| Error::Timeout)?
+                    .map_err(Error::from)
+            });
+        }
+        let mut last = Error::Unreachable;
+        while let Some(res) = attempts.join_next().await {
+            match res {
+                Ok(Ok(conn)) => return Ok(conn),
+                Ok(Err(e)) => last = e,
+                Err(e) => last = Error::Net(e.to_string()),
+            }
+        }
+        Err(last)
+    }
+
+    pub async fn accept(&self) -> Option<quinn::Incoming> {
+        self.endpoint.accept().await
+    }
+
+    pub fn close(&self) {
+        self.endpoint.close(VarInt::from_u32(0), b"bye");
+    }
+
+    fn client_config(&self, expected: Option<DeviceId>) -> Result<quinn::ClientConfig> {
+        let verifier = PeerVerifier { provider: self.provider.clone(), expected };
+        let mut tls = rustls::ClientConfig::builder_with_provider(self.provider.clone())
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(verifier))
+            .with_client_auth_cert(vec![self.identity.cert.clone()], self.identity.private_key())?;
+        tls.alpn_protocols = vec![ALPN.into()];
+        // Cada conexión comprueba la clave del otro extremo: sin reanudar sesiones.
+        tls.resumption = rustls::client::Resumption::disabled();
+        let crypto = QuicClientConfig::try_from(tls).map_err(|e| Error::Net(e.to_string()))?;
+        let mut config = quinn::ClientConfig::new(Arc::new(crypto));
+        config.transport_config(Arc::new(transport_config()));
+        Ok(config)
+    }
+}
+
+/// Un socket de doble pila solo acepta destinos IPv4 en forma `::ffff:a.b.c.d`.
+fn map_for(endpoint: &Endpoint, addr: SocketAddr) -> SocketAddr {
+    match (endpoint.local_addr(), addr) {
+        (Ok(SocketAddr::V6(_)), SocketAddr::V4(v4)) => (v4.ip().to_ipv6_mapped(), v4.port()).into(),
+        _ => addr,
+    }
+}
+
+fn transport_config() -> TransportConfig {
+    let mut t = TransportConfig::default();
+    t.keep_alive_interval(Some(Duration::from_secs(4)));
+    t.max_idle_timeout(Some(IdleTimeout::from(VarInt::from_u32(12_000))));
+    t.max_concurrent_bidi_streams(VarInt::from_u32(64));
+    t.max_concurrent_uni_streams(VarInt::from_u32(16));
+    // Ventanas holgadas: en LAN el límite debe ser la radio, no el control de flujo.
+    t.stream_receive_window(VarInt::from_u32(16 << 20));
+    t.receive_window(VarInt::from_u32(32 << 20));
+    t.send_window(32 << 20);
+    t
+}
+
+pub(crate) fn peer_id(conn: &Connection) -> Result<DeviceId> {
+    let certs = conn
+        .peer_identity()
+        .and_then(|i| i.downcast::<Vec<CertificateDer<'static>>>().ok())
+        .ok_or_else(|| Error::Protocol("falta el certificado".into()))?;
+    DeviceId::from_certificate(certs.first().ok_or_else(|| Error::Protocol("sin certificado".into()))?)
+}
+
+/// Tramas: longitud `u32` y MessagePack con nombres de campo, para poder añadir
+/// campos en versiones futuras sin romper las antiguas.
+pub(crate) async fn send_msg<T: Serialize>(s: &mut quinn::SendStream, msg: &T) -> Result<()> {
+    let body = rmp_serde::to_vec_named(msg).map_err(|e| Error::Protocol(e.to_string()))?;
+    let len = u32::try_from(body.len()).map_err(|_| Error::Protocol("mensaje demasiado grande".into()))?;
+    s.write_all(&len.to_be_bytes()).await?;
+    s.write_all(&body).await?;
+    Ok(())
+}
+
+pub(crate) async fn recv_msg<T: DeserializeOwned>(s: &mut quinn::RecvStream, limit: usize) -> Result<T> {
+    let mut len = [0; 4];
+    s.read_exact(&mut len).await?;
+    let len = u32::from_be_bytes(len) as usize;
+    if len > limit {
+        return Err(Error::Protocol(format!("mensaje de {len} bytes")));
+    }
+    // Reserva según llega: un extremo hostil no puede hacernos reservar `limit` de golpe.
+    let mut body = Vec::with_capacity(len.min(64 << 10));
+    while body.len() < len {
+        let want = (len - body.len()).min(64 << 10);
+        let chunk = s.read_chunk(want, true).await?;
+        body.extend_from_slice(&chunk.ok_or_else(|| Error::Protocol("mensaje cortado".into()))?.bytes);
+    }
+    rmp_serde::from_slice(&body).map_err(|e| Error::Protocol(e.to_string()))
+}
