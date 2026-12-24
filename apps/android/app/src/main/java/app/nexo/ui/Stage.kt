@@ -158,8 +158,10 @@ private fun OnTable(d: Drawn, online: Boolean, room: DpSize, transfers: List<Tra
         if (now != null) { last = now.id; done = false; return@LaunchedEffect }
         val ended = transfers.find { it.id == last } ?: return@LaunchedEffect
         last = null
-        if (ended.state == TransferState.done) { done = true; delay(1900); done = false }
+        if (ended.state == TransferState.done) done = true
     }
+    // Aparte, para que un cambio en la lista no deje la marca puesta.
+    LaunchedEffect(done) { if (done) { delay(1900); done = false } }
     val color = Skins.color(d.key)
     Shot(name, art(name).shown(room), if (online) Modifier.glow(color) else Modifier, if (online) Skins.of(d.key) else null) {
         BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
