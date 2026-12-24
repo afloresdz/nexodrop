@@ -39,7 +39,7 @@ Solo la interfaz, con equipos simulados: `npm run dev` y abre http://localhost:5
 
 ### Android
 
-Android 11 o posterior. Para compilarla hacen falta JDK 17+, el SDK 36, el NDK 30.0.16248370 y
+Android 11 o posterior. Para compilarla hacen falta JDK 21, el SDK 36, el NDK 30.0.16248370 y
 `rustup target add aarch64-linux-android`. Gradle compila también el motor:
 
 ```bash

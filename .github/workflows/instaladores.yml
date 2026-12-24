@@ -3,6 +3,11 @@ name: Instaladores
 # Solo a mano o al publicar una etiqueta: en un repositorio privado, cada minuto de Mac gasta diez de la cuota.
 on:
   workflow_dispatch:
+    inputs:
+      cuales:
+        description: Qué compilar
+        type: choice
+        options: [todos, escritorio, android]
   push:
     tags: ["v*"]
 
@@ -11,6 +16,7 @@ permissions:
 
 jobs:
   escritorio:
+    if: inputs.cuales != 'android'
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +56,7 @@ jobs:
 
   android:
     name: Nexo-Android
+    if: inputs.cuales != 'escritorio'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -57,6 +64,11 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - run: rustup default stable
       - run: rustup target add aarch64-linux-android
+      # Gradle 8.14 no arranca con Java 25, que es el que trae la máquina.
+      - uses: actions/setup-java@{"message":"GitHub access to this repository is not enabled for this session
+        with:
+          distribution: temurin
+          java-version: 21
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;30.0.16248370" > /dev/null
       - run: ./gradlew --no-daemon :app:assembleRelease
         working-directory: apps/android
