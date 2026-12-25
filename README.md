@@ -175,7 +175,7 @@ cd apps/android
 El APK queda en `app/build/outputs/apk/release`. Para un emulador de PC, añade `-Pabis=x86_64`.
 
 `pruebas.keystore` es una clave pública, solo para que cada versión se instale encima de la anterior. Como la tiene cualquiera,
-no demuestra de quién viene un APK: para repartir la app o llevarla a Google Play hace falta otra que no esté en el repositorio.
+no demuestra de quién viene un APK: para repartir la app hace falta [otra que no esté en el repositorio](docs/FIRMA.md).
 
 </details>
 

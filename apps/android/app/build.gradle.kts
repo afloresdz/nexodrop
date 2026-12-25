@@ -32,7 +32,7 @@ android {
     }
     signingConfigs {
         // Clave de pruebas, sin secreto: solo sirve para que una versión se instale encima de la anterior.
-        // Para Google Play hará falta otra que no esté en el repositorio.
+        // Las versiones publicadas llevan otra, que no está en el repositorio: docs/FIRMA.md.
         getByName("debug") {
             storeFile = rootProject.file("pruebas.keystore")
             storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android"
