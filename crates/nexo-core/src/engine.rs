@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use quinn::{Connection, RecvStream, SendStream, VarInt};
+use quinn::{Connection, ConnectionError, RecvStream, SendStream, VarInt};
 use tokio::sync::{broadcast, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -16,6 +16,7 @@ use crate::{
     clipboard::{ClipContent, ClipRead, Clipboard},
     discovery::{Announcement, Discovery, Found, instance},
     error::{Error, Result},
+    family::{MAX_RELATIVES, Relative},
     files::partial_dir,
     identity::{DeviceId, Identity},
     pairing,
@@ -35,6 +36,12 @@ const CLIP_POLL: Duration = Duration::from_millis(350);
 const CLIP_HISTORY: usize = 24;
 /// Margen en el que dos copias en equipos distintos cuentan como simultáneas.
 const CLIP_RACE: Duration = Duration::from_secs(5);
+
+/// Por qué se corta una conexión.
+const NOT_VISIBLE: VarInt = VarInt::from_u32(1);
+const UNPAIRED: VarInt = VarInt::from_u32(2);
+/// Lo han quitado de la familia y quizá todavía no lo sabe.
+const REMOVED: VarInt = VarInt::from_u32(3);
 
 /// Lo que aporta cada sistema operativo.
 #[derive(Clone, Default)]
@@ -68,6 +75,18 @@ pub enum Event {
     HeadsetArrived { name: String },
     HeadsetLeft { name: String, to: String },
     OpenUrl { from: String, url: String },
+    /// Otro equipo de la familia ha traído a uno nuevo.
+    Joined { name: String, by: String },
+    /// Desde otro equipo han quitado a este de la familia.
+    Removed { by: String },
+}
+
+/// Lo que contesta la persona a una pregunta.
+#[derive(Clone, Copy, Default)]
+struct Answer {
+    accept: bool,
+    /// Al emparejar: el otro equipo también es suyo.
+    mine: bool,
 }
 
 #[derive(Clone)]
@@ -101,7 +120,7 @@ pub(crate) struct State {
     links: HashMap<DeviceId, Vec<Connection>>,
     pub status: HashMap<DeviceId, Status>,
     dialing: HashMap<DeviceId, Instant>,
-    prompts: Vec<(Prompt, Option<oneshot::Sender<bool>>)>,
+    prompts: Vec<(Prompt, Option<oneshot::Sender<Answer>>)>,
     clips: VecDeque<(Clip, u64)>,
     clock: u64,
     battery: Option<(u8, bool)>,
@@ -299,6 +318,7 @@ impl Nexo {
                     battery: status.and_then(|s| s.battery),
                     charging: status.is_some_and(|s| s.charging),
                     trusted: s.trusted(id).is_some(),
+                    family: s.settings.family.has(id),
                     online: s.link(id).is_some() || (s.trusted(id).is_none() && s.nearby.contains_key(&id)),
                     prefs: s.trusted(id).map(|t| t.prefs).unwrap_or_default(),
                 }
@@ -322,6 +342,7 @@ impl Nexo {
                 downloads: s.settings.downloads.clone(),
                 port: self.port(),
                 has_audio: self.0.host.audio.is_some(),
+                family: s.settings.family.others(me).next().is_some(),
             },
             devices,
             headsets: s.headset_views(me),
@@ -428,7 +449,12 @@ impl Nexo {
         Ok(id)
     }
 
+    /// Deja de confiar en un equipo. Si es de la familia, dejan de hacerlo todos; si es este mismo, se va de ella.
     pub async fn forget(&self, id: DeviceId) -> Result<()> {
+        if self.state().settings.family.has(id) {
+            self.remove_relative(id).await;
+            return Ok(());
+        }
         let link = self.state().link(id);
         if let Some(conn) = link {
             let _ = request(&conn, &Request::Unpair).await;
@@ -437,12 +463,13 @@ impl Nexo {
         Ok(())
     }
 
-    /// Responde a una petición pendiente (emparejado o archivos).
-    pub fn answer(&self, prompt: u64, accept: bool) {
+    /// Responde a una petición pendiente (emparejado o archivos). `mine` solo cuenta al emparejar: el otro equipo es de
+    /// la misma persona y, si allí dicen lo mismo, queda emparejado con todos los suyos.
+    pub fn answer(&self, prompt: u64, accept: bool, mine: bool) {
         let mut s = self.state();
         if let Some((p, reply)) = s.prompts.iter_mut().find(|(p, _)| p.id == prompt) {
             if let Some(tx) = reply.take() {
-                let _ = tx.send(accept);
+                let _ = tx.send(Answer { accept, mine });
             }
             if let PromptKind::Pair { answered, .. } = &mut p.kind {
                 *answered = accept;
@@ -664,12 +691,18 @@ impl Nexo {
             self.spawn(|n| async move {
                 let Ok(Ok(conn)) = tokio::time::timeout(Duration::from_secs(5), incoming).await else { return };
                 let Ok(id) = peer_id(&conn) else { return };
-                let welcome = {
+                let refuse = {
                     let s = n.state();
-                    s.trusted(id).is_some() || s.visibility() == Visibility::Everyone
+                    if id != n.id() && (s.trusted(id).is_some() || s.visibility() == Visibility::Everyone) {
+                        None
+                    } else if s.settings.family.removed(id) {
+                        Some((REMOVED, "removed"))
+                    } else {
+                        Some((NOT_VISIBLE, "not visible"))
+                    }
                 };
-                if !welcome || id == n.id() {
-                    conn.close(VarInt::from_u32(1), b"not visible");
+                if let Some((code, why)) = refuse {
+                    conn.close(code, why.as_bytes());
                 } else if let Err(e) = n.adopt(conn) {
                     tracing::debug!("{id:?}: {e}");
                 }
@@ -694,7 +727,10 @@ impl Nexo {
         self.touch();
 
         let hello = conn.clone();
-        self.spawn(|n| async move { n.exchange_status(id, &hello).await });
+        self.spawn(|n| async move {
+            n.exchange_status(id, &hello).await;
+            n.exchange_family(id, &hello).await;
+        });
         let data = conn.clone();
         self.spawn(|n| async move {
             while let Ok(recv) = data.accept_uni().await {
@@ -710,17 +746,29 @@ impl Nexo {
                     }
                 });
             }
-            n.on_disconnect(id);
+            let refused = match conn.close_reason() {
+                Some(ConnectionError::ApplicationClosed(c)) => Some(c.error_code),
+                _ => None,
+            };
+            if refused == Some(REMOVED) && n.state().settings.family.has(id) {
+                n.leave_family(id);
+            }
+            n.on_disconnect(id, refused == Some(NOT_VISIBLE));
         });
         Ok(())
     }
 
-    fn on_disconnect(&self, id: DeviceId) {
+    fn on_disconnect(&self, id: DeviceId, refused: bool) {
         {
             let mut s = self.state();
             if s.link(id).is_none() {
                 s.links.remove(&id);
-                s.dialing.remove(&id);
+                // Quien no nos conoce no va a cambiar de idea enseguida: insistir solo gasta batería.
+                if refused {
+                    s.dialing.insert(id, Instant::now() + Duration::from_secs(20));
+                } else {
+                    s.dialing.remove(&id);
+                }
                 if let Some(status) = s.status.get_mut(&id) {
                     status.headsets.clear();
                 }
@@ -737,7 +785,7 @@ impl Nexo {
         };
         for (id, conn) in s.linked() {
             if s.trusted(id).is_none() && !busy(id) {
-                conn.close(VarInt::from_u32(1), b"not visible");
+                conn.close(NOT_VISIBLE, b"not visible");
             }
         }
     }
@@ -844,8 +892,8 @@ impl Nexo {
                 self.on_status(id, theirs);
                 Ok(Reply::Status(self.status_for(id)))
             }
-            (Request::Pair { commit, name, platform, form }, _) => {
-                return self.respond_pair(id, conn, send, recv, commit, (name, platform, form)).await;
+            (Request::Pair { commit, name, platform, form, family }, _) => {
+                return self.respond_pair(id, conn, send, recv, commit, (name, platform, form), family).await;
             }
             (Request::Offer { transfer, name, files }, _) => {
                 return self.receive_offer(id, send, recv, transfer, name, files).await;
@@ -877,6 +925,9 @@ impl Nexo {
                 self.distrust(id);
                 Ok(Reply::Ok)
             }
+            (Request::Family(theirs), _) => {
+                self.on_family(id, theirs).then(|| Reply::Family(self.relatives())).ok_or(Error::NotTrusted)
+            }
         };
         let reply = outcome.unwrap_or_else(|e| Reply::Err(e.to_string()));
         send_msg(&mut send, &reply).await?;
@@ -886,24 +937,44 @@ impl Nexo {
 
     // ---- Emparejado -----------------------------------------------------------
 
-    fn trust(&self, id: DeviceId, conn: &Connection) {
+    fn trust(&self, id: DeviceId, conn: &Connection, owner: Owner) {
         {
             let mut s = self.state();
             let (platform, form) = s.look_of(id);
             let name = s.name_of(id);
+            let new = s.trusted(id).is_none();
             let entry = s.settings.trusted.entry(id).or_default();
             *entry = Trusted { name, platform, form, ..entry.clone() };
+            match owner {
+                Owner::Same { at, mark } => {
+                    if !new && entry.prefs == DevicePrefs::GUEST {
+                        entry.prefs = DevicePrefs::default();
+                    }
+                    s.settings.family.join(self.id(), id, at, mark);
+                }
+                Owner::Other if new => entry.prefs = DevicePrefs::GUEST,
+                Owner::Other | Owner::Unknown => {}
+            }
         }
         self.remember_address(id, conn);
         self.save();
         let conn = conn.clone();
-        // Ahora sí: batería y cascos.
-        self.spawn(|n| async move { n.exchange_status(id, &conn).await });
+        // Ahora sí: batería, cascos y el resto de la familia.
+        self.spawn(|n| async move {
+            n.exchange_status(id, &conn).await;
+            n.exchange_family(id, &conn).await;
+        });
+        self.spread_family(Some(id));
     }
 
     fn distrust(&self, id: DeviceId) {
-        {
+        let me = self.id();
+        let relative = {
             let mut s = self.state();
+            let relative = s.settings.family.has(id);
+            if relative {
+                s.settings.family.remove(id, me, now_ms());
+            }
             s.settings.trusted.remove(&id);
             s.status.remove(&id);
             s.clips.retain(|(c, _)| c.origin != id);
@@ -914,11 +985,15 @@ impl Nexo {
                 // Deja salir la respuesta antes de cerrar.
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(250)).await;
-                    conn.close(VarInt::from_u32(2), b"unpaired");
+                    conn.close(UNPAIRED, b"unpaired");
                 });
             }
-        }
+            relative
+        };
         self.save();
+        if relative {
+            self.spread_family(None);
+        }
     }
 
     fn introduce(&self, id: DeviceId, (name, platform, form): (String, Platform, Form)) {
@@ -931,89 +1006,254 @@ impl Nexo {
         let (mut send, mut recv) = conn.open_bi().await?;
         let mine = pairing::nonce();
         let me = self.my_status();
-        let req = Request::Pair { commit: pairing::commit(&mine), name: me.name, platform: me.platform, form: me.form };
+        let req = Request::Pair {
+            commit: pairing::commit(&mine),
+            name: me.name,
+            platform: me.platform,
+            form: me.form,
+            family: true,
+        };
         send_msg(&mut send, &req).await?;
         let msg = tokio::time::timeout(REPLY_TIMEOUT, recv_msg(&mut recv, LIMIT_STRANGER)).await;
-        let PairMsg::Nonce { nonce, name, platform, form } = msg.map_err(|_| Error::Timeout)?.map_err(|_| Error::Declined)?
+        let PairMsg::Nonce { nonce, name, platform, form, family } = msg.map_err(|_| Error::Timeout)?.map_err(|_| Error::Declined)?
         else {
             return Err(Error::BadPairing);
         };
         self.introduce(id, (name, platform, form));
         send_msg(&mut send, &PairMsg::Reveal { nonce: mine }).await?;
         let code = pairing::code(self.id(), id, &mine, &nonce);
-        self.settle_pair(id, &conn, send, recv, code).await
+        self.settle_pair(id, &conn, send, recv, code, family).await
     }
 
     async fn respond_pair(
         &self, id: DeviceId, conn: Connection, mut send: SendStream, mut recv: RecvStream, commit: [u8; 32],
-        who: (String, Platform, Form),
+        who: (String, Platform, Form), family: bool,
     ) -> Result<()> {
         {
             let s = self.state();
             let busy = s.prompts.iter().any(|(p, _)| matches!(p.kind, PromptKind::Pair { .. }));
-            if s.visibility() != Visibility::Everyone || busy {
+            // Uno ya emparejado puede pedirlo siempre: así pasa a ser de la familia.
+            if busy || (s.visibility() != Visibility::Everyone && s.trusted(id).is_none()) {
                 return Err(Error::Declined); // cerrar el stream ya comunica el rechazo
             }
         }
         self.introduce(id, who);
         let mine = pairing::nonce();
         let me = self.my_status();
-        send_msg(&mut send, &PairMsg::Nonce { nonce: mine, name: me.name, platform: me.platform, form: me.form }).await?;
+        let hello =
+            PairMsg::Nonce { nonce: mine, name: me.name, platform: me.platform, form: me.form, family: true };
+        send_msg(&mut send, &hello).await?;
         let msg = tokio::time::timeout(REPLY_TIMEOUT, recv_msg(&mut recv, LIMIT_STRANGER)).await;
         match msg.map_err(|_| Error::Timeout)?? {
             PairMsg::Reveal { nonce } if pairing::commit(&nonce) == commit => {
                 let code = pairing::code(id, self.id(), &nonce, &mine);
-                self.settle_pair(id, &conn, send, recv, code).await
+                self.settle_pair(id, &conn, send, recv, code, family).await
             }
             _ => Err(Error::BadPairing),
         }
     }
 
-    /// Muestra el código en los dos lados y solo confía si las dos personas aceptan.
+    /// Muestra el código en los dos lados y solo confía si las dos personas aceptan. Son de la misma familia si las dos
+    /// lo dicen; `family` es si el otro equipo sabe de eso.
     async fn settle_pair(
-        &self, id: DeviceId, conn: &Connection, mut send: SendStream, mut recv: RecvStream, code: String,
+        &self, id: DeviceId, conn: &Connection, mut send: SendStream, mut recv: RecvStream, code: String, family: bool,
     ) -> Result<()> {
-        let (prompt, mine) = self.ask(id, PromptKind::Pair { code, answered: false });
+        let joinable = family && !self.state().settings.family.has(id);
+        let (prompt, mine) = self.ask(id, PromptKind::Pair { code, answered: false, joinable });
         let _cleanup = Cleanup(self.clone(), prompt);
         let theirs = async {
+            if !matches!(recv_msg(&mut recv, LIMIT_STRANGER).await, Ok(PairMsg::Verdict(true))) {
+                return None;
+            }
+            if !family {
+                return Some((false, 0, 0));
+            }
             match recv_msg(&mut recv, LIMIT_STRANGER).await {
-                Ok(PairMsg::Verdict(v)) => v,
-                _ => false,
+                Ok(PairMsg::Own { mine, clock, mark }) => Some((mine, clock, mark)),
+                _ => None,
             }
         };
         tokio::pin!(theirs);
-        let decision = tokio::time::timeout(PROMPT_TIMEOUT, async {
-            let mut mine = mine;
-            let (mut a, mut b) = (None, None);
+        let owner = tokio::time::timeout(PROMPT_TIMEOUT, async {
+            let mut answer = mine;
+            let (mut ours, mut said) = (None, None);
             loop {
                 tokio::select! {
-                    v = &mut mine, if a.is_none() => {
-                        let v = v.unwrap_or(false);
-                        let _ = send_msg(&mut send, &PairMsg::Verdict(v)).await;
-                        a = Some(v);
+                    a = &mut answer, if ours.is_none() => {
+                        let mut a = a.unwrap_or_default();
+                        // Si ya es de la familia no se pregunta: puede que quien se fuera sea el otro.
+                        a.mine |= family && !joinable;
+                        let _ = send_msg(&mut send, &PairMsg::Verdict(a.accept)).await;
+                        if !a.accept {
+                            return None;
+                        }
+                        let (clock, mark) = {
+                            let s = self.state();
+                            (s.settings.family.clock(now_ms()), s.settings.family.mark(self.id()))
+                        };
+                        if family {
+                            let _ = send_msg(&mut send, &PairMsg::Own { mine: a.mine, clock, mark }).await;
+                        }
+                        ours = Some((a.mine, clock));
                     }
-                    v = &mut theirs, if b.is_none() => b = Some(v),
+                    t = &mut theirs, if said.is_none() => said = Some(t?),
                 }
-                match (a, b) {
-                    (Some(true), Some(true)) => return true,
-                    (Some(false), _) | (_, Some(false)) => return false,
-                    _ => {}
+                if let (Some((mine, clock)), Some((also, their_clock, mark))) = (ours, said) {
+                    return Some(match (family, mine && also) {
+                        (false, _) => Owner::Unknown,
+                        (true, true) => Owner::Same { at: clock.max(their_clock), mark },
+                        (true, false) => Owner::Other,
+                    });
                 }
             }
         })
         .await
         .map_err(|_| Error::Timeout)?;
         let _ = send.finish();
-        if !decision {
-            return Err(Error::Declined);
-        }
-        self.trust(id, conn);
+        self.trust(id, conn, owner.ok_or(Error::Declined)?);
         Ok(())
+    }
+
+    // ---- Familia --------------------------------------------------------------
+
+    /// La lista que se cuenta a los demás, con lo que hace falta para dibujar y encontrar a cada uno.
+    fn relatives(&self) -> Vec<Relative> {
+        let me = self.my_status();
+        let s = self.state();
+        let list = s.settings.family.iter().map(|(id, member)| {
+            let t = s.trusted(id).filter(|_| !member.gone).cloned().unwrap_or_default();
+            let blank = Relative {
+                id, member, name: t.name, platform: t.platform, form: t.form, look: t.look,
+                // Una dirección de enlace local solo sirve en la interfaz en la que se vio.
+                addr: t.last_addr.filter(|a| !matches!(a, SocketAddr::V6(v6) if v6.ip().is_unicast_link_local())),
+            };
+            if id != self.id() {
+                return blank;
+            }
+            Relative { name: me.name.clone(), platform: me.platform, form: me.form, look: me.look.clone(), ..blank }
+        });
+        list.collect()
+    }
+
+    async fn exchange_family(&self, id: DeviceId, conn: &Connection) {
+        if !self.state().settings.family.has(id) {
+            return;
+        }
+        if let Ok(Reply::Family(theirs)) = request(conn, &Request::Family(self.relatives())).await {
+            self.on_family(id, theirs);
+        }
+    }
+
+    /// Cuenta la familia a los que están conectados. Los demás la recibirán al volver.
+    fn spread_family(&self, except: Option<DeviceId>) {
+        let links = {
+            let s = self.state();
+            let mut links = s.trusted_links();
+            links.retain(|(id, _)| Some(*id) != except && s.settings.family.has(*id));
+            links
+        };
+        for (id, conn) in links {
+            self.spawn(|n| async move { n.exchange_family(id, &conn).await });
+        }
+    }
+
+    /// Junta la lista que manda otro equipo. Devuelve si era de la familia, que es a quien se le hace caso.
+    fn on_family(&self, from: DeviceId, theirs: Vec<Relative>) -> bool {
+        let me = self.id();
+        let (changes, by, names) = {
+            let mut s = self.state();
+            if !s.settings.family.has(from) || theirs.len() > MAX_RELATIVES {
+                return false;
+            }
+            let list: Vec<_> = theirs.iter().map(|r| (r.id, r.member)).collect();
+            let mark = s.settings.family.mark(me);
+            let changes = s.settings.family.merge(me, from, &list, now_ms());
+            let mut names = Vec::new();
+            if !changes.expelled {
+                for r in theirs.into_iter().filter(|r| changes.joined.contains(&r.id)) {
+                    let known = s.trusted(r.id).cloned().unwrap_or_default();
+                    let new = Trusted {
+                        name: clean_name(&r.name),
+                        platform: r.platform,
+                        form: r.form,
+                        look: catalog::clean(&r.look),
+                        last_addr: known.last_addr.or(r.addr),
+                        custom_look: known.custom_look,
+                        prefs: DevicePrefs::default(),
+                    };
+                    // Los que ya estaban antes de llegar este equipo no son noticia.
+                    if r.member.at > mark {
+                        names.push(new.name.clone());
+                    }
+                    s.settings.trusted.insert(r.id, new);
+                    s.dialing.remove(&r.id);
+                }
+            }
+            (changes, s.name_of(from), names)
+        };
+        if changes.expelled {
+            self.leave_family(from);
+            return true;
+        }
+        for &id in &changes.left {
+            self.distrust(id);
+        }
+        for name in names {
+            self.emit(Event::Joined { name, by: by.clone() });
+        }
+        if changes.any {
+            self.save();
+            self.spread_family(Some(from));
+            self.reconnect();
+        }
+        true
+    }
+
+    /// Quita a un miembro, que puede ser este mismo equipo, y lo cuenta a todos los que estén.
+    async fn remove_relative(&self, id: DeviceId) {
+        let me = self.id();
+        let links = {
+            let mut s = self.state();
+            let mut links = s.trusted_links();
+            links.retain(|(peer, _)| s.settings.family.has(*peer));
+            s.settings.family.remove(id, me, now_ms());
+            links
+        };
+        self.save();
+        let list = self.relatives();
+        let mut told = tokio::task::JoinSet::new();
+        for (_, conn) in links {
+            let req = Request::Family(list.clone());
+            told.spawn(async move { drop(request(&conn, &req).await) });
+        }
+        // Quien no conteste enseguida se enterará al volver a conectarse.
+        let _ = tokio::time::timeout(Duration::from_secs(3), async { while told.join_next().await.is_some() {} }).await;
+        if id == me { self.forget_family() } else { self.distrust(id) }
+    }
+
+    /// Otro equipo ha quitado a este.
+    fn leave_family(&self, by: DeviceId) {
+        let by = self.state().name_of(by);
+        self.forget_family();
+        self.emit(Event::Removed { by });
+    }
+
+    /// Deja de confiar en toda la familia sin tocar la de los demás.
+    fn forget_family(&self) {
+        let others: Vec<_> = {
+            let mut s = self.state();
+            let others = s.settings.family.others(self.id()).collect();
+            s.settings.family.clear();
+            others
+        };
+        for id in others {
+            self.distrust(id);
+        }
     }
 
     // ---- Preguntas ------------------------------------------------------------
 
-    pub(crate) fn ask(&self, id: DeviceId, kind: PromptKind) -> (u64, oneshot::Receiver<bool>) {
+    fn ask(&self, id: DeviceId, kind: PromptKind) -> (u64, oneshot::Receiver<Answer>) {
         let (tx, rx) = oneshot::channel();
         let prompt = {
             let mut s = self.state();
@@ -1040,7 +1280,7 @@ impl Nexo {
     pub(crate) async fn ask_and_wait(&self, id: DeviceId, kind: PromptKind) -> bool {
         let (prompt, rx) = self.ask(id, kind);
         let _cleanup = Cleanup(self.clone(), prompt);
-        matches!(tokio::time::timeout(PROMPT_TIMEOUT, rx).await, Ok(Ok(true)))
+        matches!(tokio::time::timeout(PROMPT_TIMEOUT, rx).await, Ok(Ok(Answer { accept: true, .. })))
     }
 
     // ---- Portapapeles ---------------------------------------------------------
@@ -1160,6 +1400,15 @@ impl State {
         self.clips.push_front((clip, now_ms()));
         self.clips.truncate(CLIP_HISTORY);
     }
+}
+
+/// De quién es el equipo que se acaba de emparejar.
+enum Owner {
+    /// De la misma persona: lo han dicho en los dos.
+    Same { at: u64, mark: u64 },
+    Other,
+    /// La app del otro equipo es anterior a las familias.
+    Unknown,
 }
 
 /// Retira la pregunta de la pantalla pase lo que pase con la petición.

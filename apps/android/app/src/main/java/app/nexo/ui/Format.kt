@@ -53,3 +53,11 @@ fun detail(t: Transfer): String = when (t.state) {
 fun extension(name: String) = Regex("""\.([A-Za-z0-9]{1,5})$""").find(name)?.groupValues?.get(1)?.lowercase().orEmpty()
 fun isImage(name: String) = extension(name) in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "avif")
 fun isLink(text: String) = Regex("""https?://\S+""", RegexOption.IGNORE_CASE).matches(text.trim())
+
+/** «Torre», «Torre y Pixel», «Torre, Pixel y 3 más». */
+fun names(list: List<String>) = when (list.size) {
+    0, 1 -> list.firstOrNull().orEmpty()
+    2 -> "${list[0]} y ${list[1]}"
+    3 -> "${list[0]}, ${list[1]} y ${list[2]}"
+    else -> "${list[0]}, ${list[1]} y ${list.size - 2} más"
+}

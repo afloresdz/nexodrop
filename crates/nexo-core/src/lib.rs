@@ -8,6 +8,7 @@ mod clipboard;
 mod discovery;
 mod engine;
 mod error;
+mod family;
 mod files;
 mod headset;
 mod identity;

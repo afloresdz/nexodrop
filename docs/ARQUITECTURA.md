@@ -24,7 +24,7 @@ para actuar. La app de Android implementa ese `Host` en Kotlin y reutiliza todo 
    en el handshake, así que no se puede suplantar.
 4. **Emparejado.** Seis cifras derivadas de ambas claves y dos números aleatorios. Quien inicia se compromete con el suyo
    antes de ver el otro: un intermediario solo tiene un intento, con una probabilidad entre un millón. Deben aceptar las
-   dos personas.
+   dos personas. Al aceptar, cada una dice si el otro equipo es suyo; si lo dicen las dos, pasa a ser de la familia.
 5. **Mensajes.** MessagePack con nombres de campo, un stream por petición. Se pueden añadir campos sin romper versiones.
    El estado de cada equipo (nombre, batería, cascos) va numerado: como los streams pueden adelantarse, se descarta el
    que llegue tarde.
@@ -35,6 +35,22 @@ para actuar. La app de Android implementa ese `Host` en Kotlin y reutiliza todo 
    lo escrito para no reenviarlo.
 8. **Cascos.** Pedir a quien los tiene que los suelte → conectar con reintentos → si falla, devolverlos. Nunca durante una
    llamada; el cambio automático tampoco si allí suena algo.
+
+## Familia
+
+Los equipos de una misma persona. Uno nuevo se empareja con cualquiera de ellos y queda emparejado con todos; al quitarlo en uno,
+deja de tener acceso en todos. En la app se llama «mis equipos». Está en `crates/nexo-core/src/family.rs`.
+
+- **No hay un equipo principal.** Cada uno guarda la lista entera y la cuenta a los demás al conectarse y cuando cambia. Con la
+  lista va la última dirección de cada uno, así que se encuentran aunque la red bloquee mDNS.
+- **Las altas y las bajas llevan una marca** mayor que todas las que conoce quien la pone. Gana la más alta y, a igualdad, la
+  baja: todas las listas acaban iguales, lleguen en el orden que lleguen y aunque los relojes no coincidan.
+- **Un equipo quitado se recuerda.** No puede volver por medio de otro que aún no se ha enterado, ni traer a nadie nuevo. Solo
+  vuelve si alguien lo empareja otra vez.
+- **El que estaba apagado se entera al volver**, con el primero de la familia que encuentre.
+- **El equipo de otra persona** se empareja solo con el que tiene delante. Puede enviarle archivos, preguntando; lo demás empieza
+  apagado.
+- Una app anterior a esto empareja de dos en dos, como antes.
 
 ## Qué puede hacer cada cual
 
@@ -152,4 +168,7 @@ píxeles y de `tray-windows.svg` a 32, con `-p`.
 - El cifrado usa `ring`, sin intercambio de claves poscuántico. Se cambia por `aws-lc-rs` en `transport.rs`.
 - En Linux no se detectan las copias marcadas como secretas, y no hay control de cascos.
 - LE Audio en Windows sin probar: la dirección se extrae del identificador A2DP clásico.
+- Las altas de la familia no van firmadas por quien las hace. Un equipo robado con la app modificada podría colar a otro mientras
+  alguno de los tuyos siga sin saber que lo has quitado. Se vería en la lista, con un aviso.
+- Si un equipo se desvincula sin nadie más conectado, los demás lo ven como desconectado hasta que se quite también allí.
 - Nadie externo ha auditado la seguridad.

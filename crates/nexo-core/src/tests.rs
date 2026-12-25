@@ -158,16 +158,22 @@ async fn start_pairing(a: &Peer, b: &Peer) -> (tokio::task::JoinHandle<Result<De
 }
 
 async fn pair(a: &Peer, b: &Peer) {
+    pair_as(a, b, true, true).await;
+}
+
+/// Empareja diciendo en cada lado si el otro equipo es de la misma persona.
+async fn pair_as(a: &Peer, b: &Peer, a_says: bool, b_says: bool) {
     let (task, pa, pb) = start_pairing(a, b).await;
-    a.nexo.answer(pa, true);
-    b.nexo.answer(pb, true);
+    a.nexo.answer(pa, true, a_says);
+    b.nexo.answer(pb, true, b_says);
     task.await.unwrap().unwrap();
     b.nexo.set_visibility(Visibility::Trusted);
     let online = |x: &Peer, y: &Peer| {
         let id = y.nexo.id();
         x.nexo.snapshot().devices.iter().any(|d| d.id == id && d.trusted && d.online)
     };
-    until("ambos conectados", || online(a, b) && online(b, a)).await;
+    let asking = |p: &Peer| !p.nexo.snapshot().prompts.is_empty();
+    until("ambos conectados", || online(a, b) && online(b, a) && !asking(a) && !asking(b)).await;
 }
 
 fn transfer(n: &Nexo) -> TransferView {
@@ -185,8 +191,8 @@ fn write(path: &Path, size: usize) -> Vec<u8> {
 async fn pairing_needs_both_people() {
     let (a, b) = (peer("Mac").await, peer("PC").await);
     let (task, pa, pb) = start_pairing(&a, &b).await;
-    a.nexo.answer(pa, true);
-    b.nexo.answer(pb, false);
+    a.nexo.answer(pa, true, true);
+    b.nexo.answer(pb, false, false);
     assert!(matches!(task.await.unwrap(), Err(Error::Declined)));
     for p in [&a, &b] {
         assert!(p.nexo.snapshot().devices.iter().all(|d| !d.trusted));
@@ -202,8 +208,8 @@ async fn closing_visibility_does_not_break_a_pairing_in_progress() {
     let (a, b) = (peer("Mac").await, peer("PC").await);
     let (task, pa, pb) = start_pairing(&a, &b).await;
     b.nexo.set_visibility(Visibility::Trusted);
-    a.nexo.answer(pa, true);
-    b.nexo.answer(pb, true);
+    a.nexo.answer(pa, true, true);
+    b.nexo.answer(pb, true, true);
     task.await.unwrap().unwrap();
     until("los dos confían", || [&a, &b].iter().all(|p| p.nexo.snapshot().devices.iter().any(|d| d.trusted))).await;
 }
@@ -346,7 +352,7 @@ async fn a_stranger_must_be_accepted_and_cancelling_leaves_nothing() {
     until("pregunta", || asked(&b).is_some()).await;
     assert!(!b.nexo.snapshot().prompts[0].trusted);
     assert_eq!(b.nexo.snapshot().prompts[0].device_name, "Vecino");
-    b.nexo.answer(asked(&b).unwrap(), false);
+    b.nexo.answer(asked(&b).unwrap(), false, false);
     until("rechazado", || transfer(&a.nexo).state == TransferState::Declined).await;
 
     let id = a.nexo.send(b.nexo.id(), vec![file.clone()]);
@@ -607,7 +613,7 @@ async fn orders_work_from_any_thread() {
         nexo.set_clipboard(false);
         nexo.set_follow_audio(false);
         nexo.set_prefs(other, DevicePrefs::default()).unwrap();
-        nexo.answer(1, true);
+        nexo.answer(1, true, true);
         nexo.cancel(1);
         nexo.clear_transfers();
         nexo.clear_clips();
@@ -646,4 +652,147 @@ async fn throughput() {
     }
     assert_eq!(transfer(&a.nexo).state, TransferState::Done);
     println!("{:.0} MB/s", 2000.0 / t.elapsed().as_secs_f64());
+}
+
+// ---- Familia ----------------------------------------------------------------
+
+/// Nombres de los equipos de confianza que están en línea, en orden alfabético.
+fn family_online(n: &Nexo) -> Vec<String> {
+    let mut names: Vec<_> =
+        n.snapshot().devices.into_iter().filter(|d| d.trusted && d.family && d.online).map(|d| d.name).collect();
+    names.sort();
+    names
+}
+
+async fn restart(p: &Peer) -> Nexo {
+    let options = Options {
+        data_dir: p.dir.path().join("datos"),
+        name: String::new(),
+        downloads: p.downloads(),
+        port: 0,
+        discovery: false,
+    };
+    Nexo::start(options, Host::default()).await.unwrap()
+}
+
+/// Móvil y tableta ya emparejados; el Mac entra con un solo código. El portátil de Lucía es solo del móvil.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_code_pairs_the_new_device_with_the_whole_family() {
+    let (phone, tablet) = (peer("Móvil").await, peer("Tableta").await);
+    let (mac, guest) = (peer("Mac").await, peer("Portátil de Lucía").await);
+    pair(&phone, &tablet).await;
+    // Basta con que uno de los dos diga que no es suyo.
+    pair_as(&phone, &guest, false, true).await;
+    let mut told = tablet.nexo.events();
+    pair(&mac, &phone).await;
+
+    until("todos con todos", || {
+        family_online(&phone.nexo) == ["Mac", "Tableta"]
+            && family_online(&tablet.nexo) == ["Mac", "Móvil"]
+            && family_online(&mac.nexo) == ["Móvil", "Tableta"]
+    })
+    .await;
+    match told.recv().await.unwrap() {
+        Event::Joined { name, by } => assert_eq!((name.as_str(), by.as_str()), ("Mac", "Móvil")),
+        other => panic!("{other:?}"),
+    }
+    assert!(mac.nexo.snapshot().me.family && !guest.nexo.snapshot().me.family);
+
+    mac.clip.copy(ClipContent::text("para los dos"), false);
+    until("llega a los dos", || phone.clip.text() == "para los dos" && tablet.clip.text() == "para los dos").await;
+
+    let lucia = phone.nexo.snapshot().devices.into_iter().find(|d| d.name.contains("Lucía")).unwrap();
+    assert!(lucia.trusted && !lucia.family);
+    assert_eq!(lucia.prefs, DevicePrefs { clipboard: false, auto_accept: false, headsets: false });
+    assert_eq!(guest.nexo.snapshot().devices.len(), 1, "Lucía no ve los demás equipos");
+    assert!(guest.clip.text().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_device_removes_it_everywhere_even_from_those_who_were_away() {
+    let (a, b, c) = (peer("A").await, peer("B").await, peer("C").await);
+    pair(&a, &b).await;
+    pair(&a, &c).await;
+    until("tres", || [&a, &b, &c].iter().all(|p| family_online(&p.nexo).len() == 2)).await;
+
+    // C está apagado cuando A quita a B.
+    c.nexo.shutdown();
+    let mut told = b.nexo.events();
+    a.nexo.forget(b.nexo.id()).await.unwrap();
+    until("B se queda solo", || b.nexo.snapshot().devices.is_empty() && !b.nexo.snapshot().me.family).await;
+    loop {
+        if let Event::Removed { by } = told.recv().await.unwrap() {
+            assert_eq!(by, "A");
+            break;
+        }
+    }
+    let c2 = restart(&c).await;
+    assert_eq!(c2.snapshot().devices.len(), 2, "aún no lo sabe");
+    until("C se entera", || c2.snapshot().devices.iter().map(|d| d.name.as_str()).eq(["A"])).await;
+
+    // Y puede volver, por medio de cualquiera.
+    let (nb, addr) = (b.nexo.clone(), ([127, 0, 0, 1], c2.port()).into());
+    c2.set_visibility(Visibility::Everyone);
+    let task = tokio::spawn(async move { nb.pair_with_address(addr).await });
+    until("código", || pair_code(&b.nexo).is_some() && pair_code(&c2).is_some()).await;
+    for n in [&b.nexo, &c2] {
+        n.answer(pair_code(n).unwrap().0, true, true);
+    }
+    task.await.unwrap().unwrap();
+    until("otra vez tres", || [&a.nexo, &b.nexo, &c2].iter().all(|n| family_online(n).len() == 2)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_removed_while_it_was_off_finds_out_when_it_returns() {
+    let (a, b, c) = (peer("A").await, peer("B").await, peer("C").await);
+    pair(&a, &b).await;
+    pair(&a, &c).await;
+    until("tres", || [&a, &b, &c].iter().all(|p| family_online(&p.nexo).len() == 2)).await;
+    b.nexo.shutdown();
+    until("A lo ve apagado", || family_online(&a.nexo) == ["C"]).await;
+    a.nexo.forget(b.nexo.id()).await.unwrap();
+    until("C también lo quita", || c.nexo.snapshot().devices.len() == 1).await;
+    let back = restart(&b).await;
+    until("B se da por enterado", || back.snapshot().devices.is_empty()).await;
+    assert_eq!((a.nexo.snapshot().devices.len(), c.nexo.snapshot().devices.len()), (1, 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_can_leave_and_a_guest_can_become_family() {
+    let (a, b, c) = (peer("A").await, peer("B").await, peer("C").await);
+    pair(&a, &b).await;
+    pair_as(&a, &c, true, false).await;
+    assert_eq!(family_online(&a.nexo), ["B"]);
+
+    // Ya emparejado, no hace falta estar visible para todos.
+    let (na, id) = (a.nexo.clone(), c.nexo.id());
+    let task = tokio::spawn(async move { na.pair(id).await });
+    until("código", || pair_code(&a.nexo).is_some() && pair_code(&c.nexo).is_some()).await;
+    for p in [&a, &c] {
+        p.nexo.answer(pair_code(&p.nexo).unwrap().0, true, true);
+    }
+    task.await.unwrap().unwrap();
+    until("tres", || [&a, &b, &c].iter().all(|p| family_online(&p.nexo).len() == 2)).await;
+    assert!(c.nexo.snapshot().devices.iter().all(|d| d.prefs == DevicePrefs::default()));
+
+    b.nexo.forget(b.nexo.id()).await.unwrap();
+    until("B se va y los demás siguen", || {
+        b.nexo.snapshot().devices.is_empty() && family_online(&a.nexo) == ["C"] && family_online(&c.nexo) == ["A"]
+    })
+    .await;
+}
+
+/// Una app anterior a las familias sigue pudiendo emparejarse.
+#[test]
+fn messages_from_older_versions_are_understood() {
+    #[derive(serde::Serialize)]
+    enum Old {
+        Pair { commit: [u8; 32], name: String, platform: Platform, form: Form },
+    }
+    let old = Old::Pair { commit: [7; 32], name: "PC".into(), platform: Platform::Windows, form: Form::Desktop };
+    let raw = rmp_serde::to_vec_named(&old).unwrap();
+    match rmp_serde::from_slice(&raw).unwrap() {
+        crate::protocol::Request::Pair { name, family, .. } => assert_eq!((name.as_str(), family), ("PC", false)),
+        other => panic!("{other:?}"),
+    }
 }

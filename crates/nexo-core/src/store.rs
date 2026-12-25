@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::Result,
+    family::Family,
     identity::{DeviceId, write_private},
     protocol::{Form, Platform},
 };
@@ -24,6 +25,11 @@ pub struct DevicePrefs {
     pub clipboard: bool,
     pub auto_accept: bool,
     pub headsets: bool,
+}
+
+impl DevicePrefs {
+    /// Para el equipo de otra persona: puede enviar archivos, preguntando, y nada más.
+    pub(crate) const GUEST: Self = Self { clipboard: false, auto_accept: false, headsets: false };
 }
 
 impl Default for DevicePrefs {
@@ -64,6 +70,9 @@ pub(crate) struct Settings {
     pub headset_looks: BTreeMap<String, String>,
     #[serde(default)]
     pub trusted: BTreeMap<DeviceId, Trusted>,
+    /// Cuáles de ellos son de la misma persona, y los que lo fueron.
+    #[serde(default)]
+    pub family: Family,
 }
 
 fn yes() -> bool {
@@ -94,6 +103,7 @@ impl Settings {
             look: None,
             headset_looks: BTreeMap::new(),
             trusted: BTreeMap::new(),
+            family: Family::default(),
         })
     }
 

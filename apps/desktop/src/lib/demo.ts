@@ -9,12 +9,12 @@ export function demoBridge(): Bridge {
   const s: Snapshot = {
     me: {
       id: "a1mac", name: "MacBook Pro", platform: "macos", form: "laptop", look: "macbook-pro", customLook: false, battery: 82, charging: false,
-      visibility: "trusted", clipboard: true, followAudio: true, downloads: "~/Descargas", port: 47821, hasAudio: true,
+      visibility: "trusted", clipboard: true, followAudio: true, downloads: "~/Descargas", port: 47821, hasAudio: true, family: true,
     },
     devices: [
-      { id: "b2pc", name: "Torre", platform: "windows", form: "desktop", look: "torre-pecera", customLook: false, battery: null, charging: false, trusted: true, online: true, prefs },
-      { id: "c7and", name: "Pixel 10", platform: "android", form: "phone", look: "pixel", customLook: false, battery: 64, charging: true, trusted: true, online: true, prefs },
-      { id: "d5ios", name: "iPhone", platform: "ios", form: "phone", look: "iphone-17-pro", customLook: false, battery: 41, charging: false, trusted: true, online: true, prefs: { ...prefs, headsets: false } },
+      { id: "b2pc", name: "Torre", platform: "windows", form: "desktop", look: "torre-pecera", customLook: false, battery: null, charging: false, trusted: true, family: true, online: true, prefs },
+      { id: "c7and", name: "Pixel 10", platform: "android", form: "phone", look: "pixel", customLook: false, battery: 64, charging: true, trusted: true, family: true, online: true, prefs },
+      { id: "d5ios", name: "iPhone", platform: "ios", form: "phone", look: "iphone-17-pro", customLook: false, battery: 41, charging: false, trusted: true, family: true, online: true, prefs: { ...prefs, headsets: false } },
     ],
     headsets: [{ address: "AC:80:0A:11:22:33", name: "WH-1000XM5", look: "sony-xm", customLook: false, battery: 70, on: "b2pc", known: ["a1mac", "b2pc", "c7and"], moving: false }],
     transfers: [
@@ -46,7 +46,7 @@ export function demoBridge(): Bridge {
     push();
   };
   let emit = (_: Snapshot) => {};
-  const push = () => emit(structuredClone(s));
+  const push = () => { s.me.family = s.devices.some((d) => d.family); emit(structuredClone(s)); };
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const find = (id: string) => s.devices.find((d) => d.id === id);
 
@@ -76,7 +76,7 @@ export function demoBridge(): Bridge {
     const id = ++seq;
     s.prompts.push({
       id, device: d.id, deviceName: d.name, platform: d.platform, form: d.form, look: d.look, trusted: false,
-      kind: { type: "pair", code: String(Math.floor(Math.random() * 1e6)).padStart(6, "0"), answered: false },
+      kind: { type: "pair", code: String(Math.floor(Math.random() * 1e6)).padStart(6, "0"), answered: false, joinable: !d.family },
     });
     push();
   };
@@ -105,22 +105,25 @@ export function demoBridge(): Bridge {
     async cancel(id) { const t = s.transfers.find((t) => t.id === id); if (t) Object.assign(t, { state: "cancelled", rate: 0 }); push(); },
     async reveal() {},
     async clearTransfers() { s.transfers = s.transfers.filter((t) => t.state === "active" || t.state === "waiting"); push(); },
-    async answer(id, accept) {
+    async answer(id, accept, mine) {
       const p = s.prompts.find((p) => p.id === id);
       if (!p) return;
       if (accept && p.kind.type === "pair") { p.kind.answered = true; push(); await wait(1200); }
       s.prompts = s.prompts.filter((q) => q.id !== id);
       const d = find(p.device);
-      if (d && accept) d.trusted = true;
+      if (d && accept) {
+        const guest = { clipboard: false, autoAccept: false, headsets: false };
+        Object.assign(d, { trusted: true, family: d.family || mine, prefs: mine ? prefs : d.trusted ? d.prefs : guest });
+      }
       if (d && !d.trusted && s.me.visibility !== "everyone") s.devices = s.devices.filter((x) => x !== d);
       push();
     },
     async pair(id) { const d = find(id); if (d) await pairWith(d); },
     async pairAddress() {
       await wait(500);
-      await pairWith({ id: "e9lin", name: "Portátil de casa", platform: "linux", form: "laptop", look: "thinkpad", customLook: false, battery: 58, charging: false, trusted: false, online: true, prefs });
+      await pairWith({ id: "e9lin", name: "Portátil de casa", platform: "linux", form: "laptop", look: "thinkpad", customLook: false, battery: 58, charging: false, trusted: false, family: false, online: true, prefs });
     },
-    async forget(id) { s.devices = s.devices.filter((d) => d.id !== id); s.headsets.forEach((h) => { if (h.on === id) h.on = null; }); push(); },
+    async forget(id) { s.devices = s.devices.filter((d) => (id === s.me.id ? !d.family : d.id !== id)); s.headsets.forEach((h) => { if (h.on === id) h.on = null; }); push(); },
     async setName(name) { s.me.name = name.trim() || s.me.name; push(); },
     async setVisibility(v) {
       s.me.visibility = v;
@@ -129,7 +132,7 @@ export function demoBridge(): Bridge {
       if (v !== "everyone") return;
       await wait(900);
       if (s.me.visibility === "everyone" && !find("f3tab")) {
-        s.devices.push({ id: "f3tab", name: "Galaxy Tab", platform: "android", form: "tablet", look: "galaxy-tab", customLook: false, battery: null, charging: false, trusted: false, online: true, prefs });
+        s.devices.push({ id: "f3tab", name: "Galaxy Tab", platform: "android", form: "tablet", look: "galaxy-tab", customLook: false, battery: null, charging: false, trusted: false, family: false, online: true, prefs });
         push();
       }
     },

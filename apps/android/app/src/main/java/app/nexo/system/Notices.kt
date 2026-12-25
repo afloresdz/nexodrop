@@ -76,6 +76,8 @@ class Notices(private val context: Context) {
             is Happened.Url -> url(event)
             is Happened.HeadsetLeft -> post(HEADSET, base(HEADSET_CHANNEL).setContentTitle("${event.name} suenan ahora en ${event.to}").setTimeoutAfter(8000).build())
             is Happened.HeadsetArrived -> manager.cancel(HEADSET)
+            is Happened.Joined -> post(event.hashCode(), base(QUESTION_CHANNEL).setContentTitle("${event.name}, entre tus equipos").setContentText("Lo has emparejado desde ${event.by}").setAutoCancel(true).setContentIntent(open()).build())
+            is Happened.Removed -> post(event.hashCode(), base(QUESTION_CHANNEL).setContentTitle("Este móvil ya no está entre tus equipos").setContentText("Lo han quitado desde ${event.by}").setAutoCancel(true).setContentIntent(open()).build())
             is Happened.Asked, is Happened.Copied -> Unit // Una la pinta `update`; la otra ya la enseña Android.
         }
     }
@@ -115,9 +117,10 @@ class Notices(private val context: Context) {
         val b = base(QUESTION_CHANNEL).setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open()).setLargeIcon(ArtBitmap.of(context, p, 192)).setTimeoutAfter(90_000)
         when (val k = p.kind) {
-            is Kind.Pair -> b.setContentTitle(p.deviceName).setText("¿Muestra el código ${k.code.take(3)} ${k.code.drop(3)}? Si es distinto, no lo aceptes.")
-                .addAction(R.drawable.ic_x, "Es distinto", answer(AnswerReceiver.REJECT, p.id))
-                .addAction(R.drawable.ic_check, "Es el mismo", answer(AnswerReceiver.ACCEPT, p.id))
+            // Se acepta dentro de la app: allí se compara el código y se dice de quién es el equipo.
+            is Kind.Pair -> b.setContentTitle(p.deviceName).setText("Quiere emparejarse con este móvil")
+                .addAction(R.drawable.ic_x, "Rechazar", answer(AnswerReceiver.REJECT, p.id))
+                .addAction(R.drawable.ic_check, "Ver el código", open())
             is Kind.Files -> b.setContentTitle(p.deviceName)
                 .setText("Quiere enviarte ${if (k.files > 1) "${k.files} archivos" else k.title}, ${bytes(k.size)}")
                 .addAction(R.drawable.ic_x, "Rechazar", answer(AnswerReceiver.REJECT, p.id))

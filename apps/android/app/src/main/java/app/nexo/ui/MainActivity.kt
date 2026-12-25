@@ -229,7 +229,18 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
             }
         }
         AnimatedVisibility(adding, Modifier.fillMaxSize(), slideInVertically { it / 3 } + fadeIn(), slideOutVertically { it / 3 } + fadeOut()) { AddScreen(s, act) { adding = false } }
-        Ask(s.prompts.firstOrNull(), s.me) { p, yes -> act.run { App.nexo.answer(p.id, yes) } }
+        var claimed by remember { mutableStateOf<String?>(null) }
+        Ask(s.prompts.firstOrNull(), s) { p, yes, mine ->
+            if (yes && mine) claimed = p.device
+            act.run { App.nexo.answer(p.id, yes, mine) }
+        }
+        // Hacen falta los dos: si allí han dicho que no, conviene saberlo.
+        LaunchedEffect(claimed, s.prompts, s.devices) {
+            val id = claimed ?: return@LaunchedEffect
+            if (s.prompts.any { it.device == id }) return@LaunchedEffect
+            s.devices.find { it.id == id }?.let { if (it.trusted && !it.family) act.say("${it.name} queda emparejado solo con este móvil, porque allí no lo han marcado como suyo.") }
+            claimed = null
+        }
         Toast(act, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().zIndex(9f))
     }
 }

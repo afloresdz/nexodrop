@@ -33,3 +33,11 @@ export const platformName: Record<Platform, string> = {
 
 export const extension = (name: string) => /\.([a-z0-9]{1,5})$/i.exec(name)?.[1]?.toLowerCase() ?? "";
 export const live = (t: Transfer) => t.state === "active" || t.state === "waiting";
+
+/** «Torre», «Torre y Pixel», «Torre, Pixel y 3 más». */
+export function names(list: string[]) {
+  const [a, b, ...rest] = list;
+  if (!b) return a ?? "";
+  if (rest.length === 0) return `${a} y ${b}`;
+  return rest.length === 1 ? `${a}, ${b} y ${rest[0]}` : `${a}, ${b} y ${rest.length} más`;
+}

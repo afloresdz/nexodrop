@@ -133,7 +133,7 @@ const escenas = {
   /** Emparejar: la pregunta de verdad, con su código. */
   emparejar() {
     const d = document.querySelector("dialog[open]").cloneNode(true);
-    const el = lienzo("dialog.dentro { display: grid !important; position: absolute; inset: auto; left: 50%; top: 50%; translate: -50% -50%; margin: 0; width: 440px; zoom: .8; animation: none !important; }");
+    const el = lienzo("dialog.dentro { display: grid !important; position: absolute; inset: auto; left: 50%; top: 50%; translate: -50% -50%; margin: 0; width: 440px; zoom: .69; animation: none !important; }");
     d.classList.add("dentro"); el.append(d);
   },
 

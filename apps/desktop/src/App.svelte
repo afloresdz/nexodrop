@@ -203,7 +203,7 @@
   </main>
 
   {#if open?.kind === "pair"}<PairSheet {s} {run} {close} />{/if}
-  <Prompts prompts={s.prompts} me={s.me} {run} />
+  <Prompts prompts={s.prompts} me={s.me} devices={s.devices} {run} {say} />
   {#if thrown}{#key thrown.key}<div class="thrown" style="left:{thrown.x}px;top:{thrown.y}px" {@attach falling}><FileIcon title={thrown.title} files={thrown.files} /></div>{/key}{/if}
   {#if toast}<div class="toast" role="status" transition:fly={{ y: 24, duration: ms(300) }}><Icon name={toast.bad ? "warning-circle" : "check"} size={16} />{toast.text}</div>{/if}
 {/if}

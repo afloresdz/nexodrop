@@ -83,10 +83,11 @@ fn a_phone_does_everything_with_json_orders() {
         until("los dos ven el código", || [&a, &b].iter().all(|e| state(e)["prompts"].as_array().unwrap().len() == 1));
         assert_eq!(state(&a)["prompts"][0]["kind"]["code"], state(&b)["prompts"][0]["kind"]["code"]);
         for e in [&a, &b] {
-            order(e, json!({ "do": "answer", "prompt": state(e)["prompts"][0]["id"], "accept": true })).unwrap();
+            order(e, json!({ "do": "answer", "prompt": state(e)["prompts"][0]["id"], "accept": true, "mine": true })).unwrap();
         }
         pairing.join().unwrap().unwrap();
     });
+    assert_eq!((&state(&a)["me"]["family"], &state(&a)["devices"][0]["family"]), (&json!(true), &json!(true)));
     until("batería y cascos", || {
         let d = &state(&a)["devices"][0];
         d["battery"] == 64 && d["charging"] == true && state(&a)["headsets"][0]["known"].as_array().unwrap().len() == 2

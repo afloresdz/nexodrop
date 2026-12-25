@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{audio::Headset, clipboard::ClipContent, identity::DeviceId};
+use crate::{audio::Headset, clipboard::ClipContent, family::Relative, identity::DeviceId};
 
 /// Límite para desconocidos y para dispositivos emparejados (caben imágenes copiadas).
 pub(crate) const LIMIT_STRANGER: usize = 1 << 20;
@@ -86,13 +86,23 @@ pub struct OfferedFile {
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) enum Request {
     Status(Status),
-    Pair { commit: [u8; 32], name: String, platform: Platform, form: Form },
+    Pair {
+        commit: [u8; 32],
+        name: String,
+        platform: Platform,
+        form: Form,
+        /// Sabe unirse a una familia. Las versiones anteriores solo emparejan de dos en dos.
+        #[serde(default)]
+        family: bool,
+    },
     Clip(Clip),
     Offer { transfer: u64, name: String, files: Vec<OfferedFile> },
     ReleaseHeadset { address: String, auto: bool },
     TakeHeadset { address: String },
     OpenUrl { url: String },
     Unpair,
+    /// La familia que conoce quien pregunta; se contesta con la propia.
+    Family(Vec<Relative>),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -100,13 +110,24 @@ pub(crate) enum Reply {
     Ok,
     Status(Status),
     Err(String),
+    Family(Vec<Relative>),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) enum PairMsg {
-    Nonce { nonce: [u8; 32], name: String, platform: Platform, form: Form },
+    Nonce {
+        nonce: [u8; 32],
+        name: String,
+        platform: Platform,
+        form: Form,
+        #[serde(default)]
+        family: bool,
+    },
     Reveal { nonce: [u8; 32] },
     Verdict(bool),
+    /// Tras aceptar, si los dos saben de familias: si el otro equipo es de la misma persona, la marca más alta que
+    /// conoce y la que tiene en su familia (0 sin familia).
+    Own { mine: bool, clock: u64, mark: u64 },
 }
 
 #[derive(Debug, Serialize, Deserialize)]

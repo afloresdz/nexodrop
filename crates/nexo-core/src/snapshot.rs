@@ -40,6 +40,8 @@ pub struct Me {
     pub downloads: PathBuf,
     pub port: u16,
     pub has_audio: bool,
+    /// Tiene otros equipos de la misma persona.
+    pub family: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -55,6 +57,8 @@ pub struct Device {
     pub battery: Option<u8>,
     pub charging: bool,
     pub trusted: bool,
+    /// Es de la misma persona: se empareja y se quita en todos a la vez.
+    pub family: bool,
     pub online: bool,
     pub prefs: DevicePrefs,
 }
@@ -139,7 +143,12 @@ pub struct Prompt {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum PromptKind {
     #[serde(rename_all = "camelCase")]
-    Pair { code: String, answered: bool },
+    Pair {
+        code: String,
+        answered: bool,
+        /// Se puede preguntar si es de la misma persona: el otro equipo lo entiende y aún no está en la familia.
+        joinable: bool,
+    },
     #[serde(rename_all = "camelCase")]
     Files { title: String, files: usize, size: u64 },
 }

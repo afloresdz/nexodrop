@@ -33,6 +33,8 @@ data class Me(
     override val look: String = "", val customLook: Boolean = false, val battery: Int? = null, val charging: Boolean = false,
     val visibility: Visibility = Visibility.trusted, val clipboard: Boolean = true, val followAudio: Boolean = true,
     val port: Int = 0,
+    /** Tiene otros equipos de la misma persona. */
+    val family: Boolean = false,
 ) : Drawn { override val key get() = id }
 
 @Immutable @Serializable
@@ -43,6 +45,8 @@ data class Device(
     val id: String, val name: String, override val platform: Platform = Platform.unknown, override val form: Form = Form.desktop,
     override val look: String = "", val customLook: Boolean = false, val battery: Int? = null, val charging: Boolean = false,
     val trusted: Boolean = false, val online: Boolean = false, val prefs: Prefs = Prefs(),
+    /** De la misma persona: se empareja y se quita en todos a la vez. */
+    val family: Boolean = false,
 ) : Drawn { override val key get() = id }
 
 @Immutable @Serializable
@@ -74,7 +78,7 @@ data class Prompt(
 
 @Immutable @Serializable
 sealed interface Kind {
-    @Serializable @SerialName("pair") data class Pair(val code: String, val answered: Boolean = false) : Kind
+    @Serializable @SerialName("pair") data class Pair(val code: String, val answered: Boolean = false, val joinable: Boolean = false) : Kind
     @Serializable @SerialName("files") data class Files(val title: String, val files: Int, val size: Long) : Kind
 }
 
@@ -87,6 +91,8 @@ sealed interface Happened {
     @Serializable @SerialName("headsetArrived") data class HeadsetArrived(val name: String) : Happened
     @Serializable @SerialName("headsetLeft") data class HeadsetLeft(val name: String, val to: String) : Happened
     @Serializable @SerialName("url") data class Url(val from: String, val url: String) : Happened
+    @Serializable @SerialName("joined") data class Joined(val name: String, val by: String) : Happened
+    @Serializable @SerialName("removed") data class Removed(val by: String) : Happened
 }
 
 /** Una app más nueva en el otro equipo puede mandar campos o valores que aquí no existen. */

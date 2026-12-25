@@ -80,8 +80,8 @@ fn clear_transfers(nexo: State<'_, Nexo>) {
 }
 
 #[tauri::command]
-fn answer(nexo: State<'_, Nexo>, prompt: u64, accept: bool) {
-    nexo.answer(prompt, accept);
+fn answer(nexo: State<'_, Nexo>, prompt: u64, accept: bool, mine: bool) {
+    nexo.answer(prompt, accept, mine);
 }
 
 #[tauri::command]
@@ -354,6 +354,12 @@ async fn feed_system(app: AppHandle, nexo: Nexo) {
                 if let Err(e) = app.opener().open_url(url, None::<&str>) {
                     tracing::warn!("no se pudo abrir el enlace: {e}");
                 }
+            }
+            Event::Joined { name, by } => {
+                notify(&app, &format!("{name}, entre tus equipos"), &format!("Lo has emparejado desde {by}"));
+            }
+            Event::Removed { by } => {
+                notify(&app, "Este equipo ya no está entre los tuyos", &format!("Lo han quitado desde {by}"));
             }
             Event::HeadsetLeft { name, to } if !focused => notify(&app, &name, &format!("Ahora en {to}")),
             _ => {}

@@ -28,7 +28,7 @@ async function tauriBridge(): Promise<Bridge> {
     cancel: (transfer) => call("cancel")({ transfer }),
     reveal: (transfer) => call("reveal")({ transfer }),
     clearTransfers: () => call("clear_transfers")(),
-    answer: (prompt, accept) => call("answer")({ prompt, accept }),
+    answer: (prompt, accept, mine) => call("answer")({ prompt, accept, mine }),
     pair: (device) => call("pair")({ device }),
     pairAddress: (address) => call("pair_address")({ address }),
     forget: (device) => call("forget")({ device }),

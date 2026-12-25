@@ -44,12 +44,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nexo.R
 import app.nexo.engine.Kind
-import app.nexo.engine.Me
 import app.nexo.engine.Prompt
+import app.nexo.engine.Snapshot
 
 /** Hoja que sube desde abajo y no se cierra sin querer: hay que contestar. */
 @Composable
-fun Ask(prompt: Prompt?, me: Me, answer: (Prompt, Boolean) -> Unit) {
+fun Ask(prompt: Prompt?, s: Snapshot, answer: (Prompt, accept: Boolean, mine: Boolean) -> Unit) {
     // Mientras se va, sigue enseñando la última pregunta.
     var last by remember { mutableStateOf(prompt) }
     if (prompt != null) last = prompt
@@ -60,7 +60,7 @@ fun Ask(prompt: Prompt?, me: Me, answer: (Prompt, Boolean) -> Unit) {
     }
     AnimatedVisibility(prompt != null, Modifier.fillMaxSize(), slideInVertically(tween(380)) { it }, slideOutVertically(tween(260)) { it }) {
         val p = last ?: return@AnimatedVisibility
-        BackHandler(prompt != null) { answer(p, false) }
+        BackHandler(prompt != null) { answer(p, false, false) }
         Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
             Column(
                 Modifier.navigationBarsPadding().padding(10.dp).widthIn(max = 460.dp).fillMaxWidth().clip(RoundedCornerShape(34.dp)).background(C.card)
@@ -68,8 +68,8 @@ fun Ask(prompt: Prompt?, me: Me, answer: (Prompt, Boolean) -> Unit) {
                 Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
             ) {
                 when (val k = p.kind) {
-                    is Kind.Pair -> Pairing(p, k, me) { answer(p, it) }
-                    is Kind.Files -> Incoming(p, k) { answer(p, it) }
+                    is Kind.Pair -> Pairing(p, k, s) { yes, mine -> answer(p, yes, mine) }
+                    is Kind.Files -> Incoming(p, k) { answer(p, it, false) }
                 }
             }
         }
@@ -77,10 +77,11 @@ fun Ask(prompt: Prompt?, me: Me, answer: (Prompt, Boolean) -> Unit) {
 }
 
 @Composable
-private fun Pairing(p: Prompt, k: Kind.Pair, me: Me, answer: (Boolean) -> Unit) {
+private fun Pairing(p: Prompt, k: Kind.Pair, s: Snapshot, answer: (accept: Boolean, mine: Boolean) -> Unit) {
+    var mine by remember(p.id) { mutableStateOf(k.joinable) }
     // En el dibujo del otro equipo no va el código: hay que mirarlo en el de verdad.
     Row(Modifier.height(136.dp).clearAndSetSemantics { }, Arrangement.spacedBy(30.dp), Alignment.Bottom) {
-        DeviceArt(me, 150.dp, 136.dp) { Mark("${k.code.take(3)}\n${k.code.drop(3)}", 13.sp) }
+        DeviceArt(s.me, 150.dp, 136.dp) { Mark("${k.code.take(3)}\n${k.code.drop(3)}", 13.sp) }
         DeviceArt(p, 170.dp, 136.dp) { Mark("?", 30.sp) }
     }
     Title("¿Muestra ${p.deviceName} el mismo código?", Modifier.padding(top = 18.dp))
@@ -92,7 +93,16 @@ private fun Pairing(p: Prompt, k: Kind.Pair, me: Me, answer: (Boolean) -> Unit) 
         }
     }
     Note(if (k.answered) "Falta que lo confirmen en ${p.deviceName}." else "Míralo en su pantalla. Si es distinto, no lo aceptes: alguien puede estar interceptando la conexión.")
-    Answers(if (k.answered) "Cancelar" else "Es distinto", if (k.answered) "Esperando" else "Es el mismo", !k.answered, answer)
+    if (k.joinable && !k.answered) Group {
+        val family = s.devices.filter { it.family }.map { it.name }
+        val note = when {
+            !mine -> "Solo podrá enviarte archivos, y tendrás que aceptarlos"
+            family.isNotEmpty() -> "Se empareja también con ${names(family)}"
+            else -> "Los que añadas después se emparejarán con los dos"
+        }
+        Toggle("Es uno de mis equipos", note, mine) { mine = it }
+    }
+    Answers(if (k.answered) "Cancelar" else "Es distinto", if (k.answered) "Esperando" else "Es el mismo", !k.answered) { answer(it, mine) }
 }
 
 @Composable

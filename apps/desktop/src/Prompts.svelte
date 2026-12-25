@@ -1,14 +1,17 @@
 <script lang="ts">
   import { bridge } from "./lib/bridge";
   import { drawing, fit } from "./lib/art";
-  import { bytes } from "./lib/format";
-  import type { Me, Prompt } from "./lib/types";
+  import { bytes, names } from "./lib/format";
+  import type { Device, Me, Prompt } from "./lib/types";
   import DeviceArt from "./DeviceArt.svelte";
   import FileIcon from "./FileIcon.svelte";
   import Icon from "./Icon.svelte";
   import Mini from "./Mini.svelte";
+  import Switch from "./Switch.svelte";
 
-  let { prompts, me, run }: { prompts: Prompt[]; me: Me; run: (p: Promise<unknown>) => Promise<boolean> } = $props();
+  let { prompts, me, devices, run, say }: {
+    prompts: Prompt[]; me: Me; devices: Device[]; run: (p: Promise<unknown>) => Promise<boolean>; say: (t: string) => void;
+  } = $props();
   const p = $derived(prompts[0]);
   let el = $state<HTMLDialogElement>();
   $effect(() => {
@@ -17,7 +20,23 @@
     // Que Intro no conteste sin querer: el foco empieza en el diálogo, no en un botón.
     el.focus();
   });
-  const answer = (ok: boolean) => run(bridge.answer(p!.id, ok));
+  // Pregunta en la que se ha dicho que el equipo es de otra persona.
+  let guest = $state(0);
+  const joinable = $derived(p?.kind.type === "pair" && p.kind.joinable);
+  const mine = $derived(joinable && guest !== p?.id);
+  const family = $derived(devices.filter((d) => d.family).map((d) => d.name));
+  let claimed = $state("");
+  const answer = (ok: boolean) => {
+    if (ok && mine) claimed = p!.device;
+    return run(bridge.answer(p!.id, ok, mine));
+  };
+  // Hacen falta los dos: si allí han dicho que no, conviene saberlo.
+  $effect(() => {
+    if (!claimed || prompts.some((q) => q.device === claimed)) return;
+    const d = devices.find((d) => d.id === claimed);
+    if (d?.trusted && !d.family) say(`${d.name} queda emparejado solo con este equipo, porque allí no lo han marcado como suyo.`);
+    claimed = "";
+  });
   const them = $derived(p && { id: p.device, form: p.form, platform: p.platform, look: p.look });
   const code = $derived(p?.kind.type === "pair" ? p.kind.code : "");
   const high = (d: { look: string; form: Me["form"]; platform: Me["platform"] }) => fit(drawing(d), 176, 128);
@@ -36,6 +55,12 @@
         <h1 id="ask">¿Muestra {p.deviceName} el mismo código?</h1>
         <p class="code num" aria-label={code.split("").join(" ")}>{#each code as n, i (i)}<span class={{ gap: i === 3 }}>{n}</span>{/each}</p>
         <p class="soft">{p.kind.answered ? `Falta que lo confirmen en ${p.deviceName}.` : "Míralo en su pantalla. Si es distinto, no lo aceptes: alguien puede estar interceptando la conexión."}</p>
+        {#if joinable && !p.kind.answered}
+          <div class="group">
+            <Switch label="Es uno de mis equipos" on={mine} set={(on) => (guest = on ? 0 : p.id)}
+              note={!mine ? "Solo podrá enviarte archivos, y tendrás que aceptarlos" : family.length ? `Se empareja también con ${names(family)}` : "Los que añadas después se emparejarán con los dos"} />
+          </div>
+        {/if}
         <div class="acts">
           <button class="btn big" onclick={() => answer(false)}>{p.kind.answered ? "Cancelar" : "Es distinto"}</button>
           <button class="btn big main" disabled={p.kind.answered} onclick={() => answer(true)}>{#if p.kind.answered}Esperando{:else}Es el mismo{/if}</button>
@@ -70,6 +95,7 @@
   .code { display: flex; gap: 6px; margin: 8px 0 4px; }
   .code span { display: grid; place-items: center; width: 44px; height: 56px; border-radius: 13px; background: var(--fill); font-size: 30px; font-weight: 640; }
   .code .gap { margin-left: 12px; }
+  .group { justify-self: stretch; margin-top: 8px; border-radius: 18px; background: var(--fill); }
   .gift { position: relative; display: flex; justify-content: center; margin-bottom: 26px; }
   .file { position: absolute; bottom: -14px; right: -20px; height: 62px; }
   .warn { display: grid; grid-template-columns: auto auto; justify-content: center; gap: 8px; align-items: center; text-align: left; text-wrap: balance; color: var(--bad); font-weight: 520; font-size: 14px; }

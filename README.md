@@ -62,10 +62,10 @@
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/img/emparejar-oscuro.webp">
-        <img src="docs/img/emparejar-claro.webp" alt="Pregunta para emparejar: ¿muestra la tableta el mismo código de seis cifras?">
+        <img src="docs/img/emparejar-claro.webp" alt="Pregunta para emparejar: ¿muestra la tableta el mismo código de seis cifras? Debajo, «Es uno de mis equipos», que la empareja también con los demás">
       </picture>
       <h3>Seis cifras y listo</h3>
-      <p>Compara el código en las dos pantallas una vez. Desde entonces se reconocen solos cada vez que coinciden en la red.</p>
+      <p>Compara el código en las dos pantallas una vez y el equipo nuevo queda emparejado con todos los tuyos, no solo con ese.</p>
     </td>
   </tr>
 </table>
@@ -90,6 +90,8 @@ El iPhone llegará más adelante. [Aquí está lo que permite cada sistema](docs
 - **De equipo a equipo.** Los archivos no pasan por ningún servidor: van por tu red local.
 - **Cifrado siempre.** QUIC con TLS 1.3, y cada equipo comprueba la clave del otro en cada conexión.
 - **Tú decides quién entra.** Un equipo sin emparejar no puede ver tu portapapeles, y sus archivos esperan a que los aceptes.
+- **Si pierdes uno, fuera de todos.** Al quitar un equipo de los tuyos, los demás dejan de confiar en él. El que esté apagado se
+  entera al volver.
 - **Comprobado al llegar.** Cada archivo se verifica entero antes de aparecer en tu carpeta, y nunca sobrescribe otro.
 - **Las contraseñas no salen.** Lo que tu gestor marca como secreto no se copia a los demás.
 

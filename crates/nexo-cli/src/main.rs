@@ -10,11 +10,12 @@ const HELP: &str = "\
 ver                         dispositivos, envíos y portapapeles
 visible | privado           quién puede encontrar este equipo
 emparejar <nº|ip:puerto>    empareja con un equipo
-si | no                     responde a la pregunta pendiente
+si | si otro | no           responde a la pregunta pendiente; «otro» empareja el equipo de otra persona
 enviar <nº> <ruta>          envía un archivo o carpeta
 abrir <nº> <url>            abre un enlace en otro equipo
 cascos                      trae los cascos a este equipo
-olvidar <nº>                desempareja
+olvidar <nº>                desempareja; si es de los tuyos, en todos
+desvincular                 saca este equipo de los tuyos
 salir";
 
 #[tokio::main]
@@ -91,7 +92,10 @@ async fn run(nexo: &Nexo, line: &str) -> anyhow::Result<bool> {
         "ver" => {
             let s = nexo.snapshot();
             for (i, d) in s.devices.iter().enumerate() {
-                println!("{}. {} {:?} emparejado={} en línea={}", i + 1, d.name, d.platform, d.trusted, d.online);
+                println!(
+                    "{}. {} {:?} emparejado={} propio={} en línea={}",
+                    i + 1, d.name, d.platform, d.trusted, d.family, d.online
+                );
             }
             for t in s.transfers {
                 println!("{} {:?} {}/{} {}", t.title, t.state, t.done, t.size, t.error.unwrap_or_default());
@@ -104,7 +108,7 @@ async fn run(nexo: &Nexo, line: &str) -> anyhow::Result<bool> {
         "privado" => nexo.set_visibility(Visibility::Trusted),
         "si" | "no" => {
             for p in nexo.snapshot().prompts {
-                nexo.answer(p.id, cmd == "si");
+                nexo.answer(p.id, cmd == "si", a != "otro");
             }
         }
         "emparejar" => {
@@ -122,6 +126,7 @@ async fn run(nexo: &Nexo, line: &str) -> anyhow::Result<bool> {
         "enviar" => drop(nexo.send(device(a)?, vec![b.into()])),
         "abrir" => nexo.open_url(device(a)?, b).await?,
         "olvidar" => nexo.forget(device(a)?).await?,
+        "desvincular" => nexo.forget(nexo.id()).await?,
         "cascos" => {
             let h = nexo.snapshot().headsets.into_iter().next().context("no hay cascos emparejados")?;
             nexo.take_headset(&h.address).await?;

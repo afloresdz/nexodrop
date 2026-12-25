@@ -7,10 +7,14 @@ export interface Me {
   id: string; name: string; platform: Platform; form: Form; look: string; customLook: boolean;
   battery: number | null; charging: boolean; visibility: Visibility;
   clipboard: boolean; followAudio: boolean; downloads: string; port: number; hasAudio: boolean;
+  /** Tiene otros equipos de la misma persona. */
+  family: boolean;
 }
 export interface Device {
   id: string; name: string; platform: Platform; form: Form; look: string; customLook: boolean;
   battery: number | null; charging: boolean; trusted: boolean; online: boolean; prefs: Prefs;
+  /** De la misma persona: se empareja y se quita en todos a la vez. */
+  family: boolean;
 }
 export interface Headset {
   address: string; name: string; look: string; customLook: boolean; battery: number | null;
@@ -26,7 +30,7 @@ export interface Clip { id: number; origin: string; at: number; image: [number, 
 export interface Prompt {
   id: number; device: string; deviceName: string; platform: Platform; form: Form; look: string; trusted: boolean;
   kind:
-    | { type: "pair"; code: string; answered: boolean }
+    | { type: "pair"; code: string; answered: boolean; joinable: boolean }
     | { type: "files"; title: string; files: number; size: number };
 }
 export interface Snapshot {
@@ -49,9 +53,11 @@ export interface Bridge {
   cancel(transfer: number): Promise<void>;
   reveal(transfer: number): Promise<void>;
   clearTransfers(): Promise<void>;
-  answer(prompt: number, accept: boolean): Promise<void>;
+  /** `mine` solo cuenta al emparejar: el otro equipo es de la misma persona. */
+  answer(prompt: number, accept: boolean, mine: boolean): Promise<void>;
   pair(device: string): Promise<void>;
   pairAddress(address: string): Promise<void>;
+  /** De la familia, lo quita en todos; el propio, se va de ella. */
   forget(device: string): Promise<void>;
   setName(name: string): Promise<void>;
   setVisibility(v: Visibility): Promise<void>;

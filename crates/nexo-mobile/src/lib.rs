@@ -71,7 +71,12 @@ enum Order {
     Pair { device: DeviceId },
     PairAddress { address: String },
     Forget { device: DeviceId },
-    Answer { prompt: u64, accept: bool },
+    Answer {
+        prompt: u64,
+        accept: bool,
+        #[serde(default)]
+        mine: bool,
+    },
     Send { device: DeviceId, files: Vec<Item> },
     Cancel { transfer: u64 },
     ClearTransfers,
@@ -158,7 +163,7 @@ impl Engine {
                 self.wait(n.pair_with_address(address)).map_err(text)?;
             }
             Order::Forget { device } => self.wait(n.forget(device)).map_err(text)?,
-            Order::Answer { prompt, accept } => n.answer(prompt, accept),
+            Order::Answer { prompt, accept, mine } => n.answer(prompt, accept, mine),
             Order::Send { device, files } => return Ok(json!(self.send(device, files))),
             Order::Cancel { transfer } => n.cancel(transfer),
             Order::ClearTransfers => n.clear_transfers(),
@@ -228,6 +233,8 @@ fn describe(event: Event) -> Value {
         Event::HeadsetArrived { name } => json!({ "type": "headsetArrived", "name": name }),
         Event::HeadsetLeft { name, to } => json!({ "type": "headsetLeft", "name": name, "to": to }),
         Event::OpenUrl { from, url } => json!({ "type": "url", "from": from, "url": url }),
+        Event::Joined { name, by } => json!({ "type": "joined", "name": name, "by": by }),
+        Event::Removed { by } => json!({ "type": "removed", "by": by }),
     }
 }
 

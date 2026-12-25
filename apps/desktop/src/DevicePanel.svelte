@@ -7,6 +7,7 @@
   import Icon from "./Icon.svelte";
   import Mini from "./Mini.svelte";
   import Panel from "./Panel.svelte";
+  import Sure from "./Sure.svelte";
   import Switch from "./Switch.svelte";
 
   let { device: d, run, close, say }: {
@@ -14,7 +15,6 @@
   } = $props();
   let url = $state("");
   let linking = $state(false);
-  let sure = $state(false);
   const set = (p: Partial<Prefs>) => run(bridge.setPrefs(d.id, { ...d.prefs, ...p }));
   const sub = $derived([platformName[d.platform], !d.online ? "desconectado" : d.battery != null ? `${d.battery} % de batería` : ""].filter(Boolean).join(", "));
 
@@ -53,9 +53,16 @@
       <Switch label="Aceptar sus archivos" note="Sin preguntar cada vez" on={d.prefs.autoAccept} set={(autoAccept) => set({ autoAccept })} />
       <Switch label="Turnarse los cascos" note="Nunca durante una llamada" on={d.prefs.headsets} set={(headsets) => set({ headsets })} />
     </div>
-    <button class={["btn bad big", { sure }]} onclick={() => { if (!sure) { sure = true; return; } void run(bridge.forget(d.id)); close(); }}>
-      {sure ? `Sí, olvidar ${d.name}` : "Olvidar este equipo"}
-    </button>
+    {#if !d.family}
+      <button class="group join" disabled={!d.online} onclick={() => { void run(bridge.pair(d.id)); close(); }}>
+        <span><strong>Es uno de mis equipos</strong><span class="soft">Quedará emparejado con todos. Se confirma en los dos.</span></span>
+        <Icon name="caret-right" size={13} />
+      </button>
+    {/if}
+    <div class="last">
+      <Sure label={d.family ? "Quitar de mis equipos" : "Olvidar este equipo"} yes={d.family ? `Sí, quitar ${d.name} de todos` : `Sí, olvidar ${d.name}`}
+        act={() => { void run(bridge.forget(d.id)); close(); }} />
+    </div>
   {:else}
     <button class="btn main big" onclick={() => { run(bridge.pair(d.id)); close(); }}>Emparejar</button>
     <p class="soft note">Sin emparejar puedes enviarle archivos, y tendrá que aceptarlos.</p>
@@ -74,7 +81,12 @@
   form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; flex: none; }
   form .btn { min-height: 40px; }
   .btn.big { flex: none; }
-  .bad { margin-top: auto; }
-  .bad.sure { background: var(--bad); color: var(--card); }
+  .join { display: flex !important; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 14px; text-align: left; }
+  .join:hover { background: var(--fill2) !important; }
+  .join:disabled { opacity: .5; }
+  .join span { display: grid; gap: 1px; }
+  .join strong { font-weight: 510; }
+  .join .soft { font-size: 14px; line-height: 1.35; }
+  .last { display: grid; margin-top: auto; }
   .note { text-align: center; font-size: 14px; padding: 0 12px; }
 </style>

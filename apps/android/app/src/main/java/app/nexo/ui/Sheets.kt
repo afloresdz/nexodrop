@@ -110,14 +110,25 @@ fun DeviceSheet(d: Device, act: Act, close: () -> Unit, folder: () -> Unit, link
                         Toggle("Aceptar sus archivos", "Sin preguntar cada vez", d.prefs.autoAccept) { set(d.prefs.copy(autoAccept = it)) }
                         Toggle("Turnarse los cascos", "Nunca durante una llamada", d.prefs.headsets) { set(d.prefs.copy(headsets = it)) }
                     }
-                    var sure by remember { mutableStateOf(false) }
-                    Pill(if (sure) "Sí, olvidar ${d.name}" else "Olvidar este equipo", Modifier.fillMaxWidth(), tone = Tone.bad, big = true) {
-                        if (sure) { act.run { App.nexo.forget(d.id) }; close() } else sure = true
+                    if (!d.family) Group {
+                        Entry("Es uno de mis equipos", "Quedará emparejado con todos. Se confirma en los dos.", enabled = d.online, after = { Icon(R.drawable.ic_caret_right, 13.dp, C.soft) }) {
+                            act.run { App.nexo.pair(d.id) }; close()
+                        }
+                    }
+                    Sure(if (d.family) "Quitar de mis equipos" else "Olvidar este equipo", if (d.family) "Sí, quitar ${d.name} de todos" else "Sí, olvidar ${d.name}") {
+                        act.run { App.nexo.forget(d.id) }; close()
                     }
                 }
             }
         }
     }
+}
+
+/** Lo que no tiene vuelta atrás pide un segundo toque en el mismo sitio. */
+@Composable
+private fun Sure(label: String, yes: String, act: () -> Unit) {
+    var sure by remember { mutableStateOf(false) }
+    Pill(if (sure) yes else label, Modifier.fillMaxWidth(), tone = Tone.bad, big = true) { if (sure) act() else sure = true }
 }
 
 /** Un enlace que se abre en el otro equipo. */
@@ -207,6 +218,7 @@ fun SettingsSheet(me: Me, act: Act, askBluetooth: () -> Unit, askBattery: () -> 
                         act.run { Opening.open(context, emptyList()) }
                     }
                 }
+                if (me.family) Sure("Desvincular este móvil", "Sí, desvincularlo de todos") { act.run { App.nexo.forget(me.id) }; close() }
                 Column(Modifier.padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                     Logo()
                     Line("Versión ${BuildConfig.VERSION_NAME}", Type.small, C.soft)

@@ -112,8 +112,10 @@ class Nexo(private val context: Context) {
     suspend fun moveHeadset(address: String, to: String) = order("moveHeadset", "address" to address, "to" to to)
     suspend fun pair(device: String) = order("pair", "device" to device)
     suspend fun pairAddress(address: String) = order("pairAddress", "address" to address)
+    /** De la familia, lo quita en todos; el propio, se va de ella. */
     suspend fun forget(device: String) = order("forget", "device" to device)
-    suspend fun answer(prompt: Long, accept: Boolean) = order("answer", "prompt" to prompt, "accept" to accept)
+    /** [mine] solo cuenta al emparejar: el otro equipo es de la misma persona. */
+    suspend fun answer(prompt: Long, accept: Boolean, mine: Boolean = false) = order("answer", "prompt" to prompt, "accept" to accept, "mine" to mine)
     suspend fun cancel(transfer: Long) = order("cancel", "transfer" to transfer)
     suspend fun openUrl(device: String, url: String) = order("openUrl", "device" to device, "url" to url)
     suspend fun copyAgain(clip: Long) = order("copyAgain", "clip" to clip)

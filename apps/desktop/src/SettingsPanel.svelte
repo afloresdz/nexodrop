@@ -7,6 +7,7 @@
   import Logo from "./Logo.svelte";
   import Mini from "./Mini.svelte";
   import Panel from "./Panel.svelte";
+  import Sure from "./Sure.svelte";
   import Switch from "./Switch.svelte";
 
   let { me, run, close }: { me: Me; run: (p: Promise<unknown>) => Promise<boolean>; close: () => void } = $props();
@@ -31,6 +32,9 @@
     <span>Guardar lo recibido en<strong class="cut" title={me.downloads}>{me.downloads}</strong></span>
     <Icon name="caret-right" size={13} />
   </button>
+  {#if me.family}
+    <Sure label="Desvincular este equipo" yes="Sí, desvincularlo de todos" act={() => { void run(bridge.forget(me.id)); close(); }} />
+  {/if}
   <section aria-label="Acerca de NexoDrop">
     <Logo />
     <span class="soft num">Versión {version}</span>
