@@ -28,8 +28,8 @@ nada. Sin ella no se publica ninguna versión.
 
 ## Comprobarla
 
-Instaladores escribe la huella al firmar. Guardada en `apps/android/firma.sha256`, no deja publicar con otra clave por error.
-Cualquiera puede comparar la de un APK descargado:
+La huella de la clave está en [`apps/android/firma.sha256`](../apps/android/firma.sha256), y no se publica nada firmado con otra. La
+0.1.0 es la excepción: salió con la de pruebas. Cualquiera puede comparar la de un APK descargado:
 
 ```bash
 apksigner verify --print-certs NexoDrop-Android.apk
