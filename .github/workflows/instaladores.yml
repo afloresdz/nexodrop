@@ -1,6 +1,6 @@
 name: Instaladores
 
-# Solo a mano o al publicar una etiqueta: en un repositorio privado, cada minuto de Mac gasta diez de la cuota.
+# Solo a mano o al publicar una etiqueta: compilar para los tres sistemas en cada cambio sería derrochar.
 on:
   workflow_dispatch:
     inputs:

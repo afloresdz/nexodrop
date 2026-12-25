@@ -4,6 +4,8 @@ description = "Motor de continuidad entre dispositivos: identidad, emparejado, t
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 blake3 = "1.8"

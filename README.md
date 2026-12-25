@@ -8,6 +8,8 @@
 **Tus archivos, de un equipo a otro.** También lo que acabas de copiar, tus enlaces y tus cascos. Para Mac, Windows, Android y,
 más adelante, iPhone. Sin cuentas ni nube.
 
+Software libre para compartir entre equipos, con [licencia MIT](LICENSE).
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/oscuro.webp">
   <img src="docs/img/claro.webp" alt="Ventana de NexoDrop: portátil, torre con monitor, cascos y dos móviles en fila, con un envío en marcha en la pantalla de la torre y, debajo, tarjetas con lo copiado y lo recibido">
@@ -55,8 +57,8 @@ cd apps/android
 
 El APK queda en `app/build/outputs/apk/release`. Para un emulador de PC, añade `-Pabis=x86_64`.
 
-`pruebas.keystore` es una clave pública, solo para que cada versión se instale encima de la anterior. Para Google Play hará
-falta otra que no esté en el repositorio.
+`pruebas.keystore` es una clave pública, solo para que cada versión se instale encima de la anterior. Como la tiene cualquiera,
+no demuestra de quién viene un APK: para repartir la app o llevarla a Google Play hace falta otra que no esté en el repositorio.
 
 ## Probar
 
@@ -68,3 +70,13 @@ Contra la app de Android en un emulador, `cargo run -p nexo-cli -- --puerto 4790
 anuncios de la red: en Añadir → escribir la dirección, `10.0.2.2:47901`.
 
 Dos instancias en la misma máquina, con datos separados: arranca la app con `NEXO_DATOS=/ruta/a NEXO_NOMBRE=Ana`.
+
+## Licencia y créditos
+
+NexoDrop es de [afloresdz](https://github.com/afloresdz) y se publica con [licencia MIT](LICENSE). Puedes usarla, cambiarla y
+repartirla. Si la copias o haces un fork, conserva el aviso de copyright y la licencia. Se agradece también que digas a la vista
+que tu versión parte de NexoDrop, con un enlace a https://github.com/afloresdz/nexodrop.
+
+Los iconos de la interfaz son de [Phosphor](https://phosphoricons.com), con [su licencia MIT](docs/licencias/phosphor-icons.txt).
+
+Los nombres de equipos y fabricantes son marcas de sus dueños. Los dibujos son propios y NexoDrop no tiene relación con ellos.

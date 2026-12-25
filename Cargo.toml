@@ -6,6 +6,8 @@ members = ["crates/nexo-core", "crates/nexo-platform", "crates/nexo-cli", "crate
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
+license = "MIT"
+repository = "https://github.com/afloresdz/nexodrop"
 
 [workspace.dependencies]
 nexo-core = { path = "crates/nexo-core" }
