@@ -74,3 +74,26 @@ jobs:
           path: apps/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - run: cargo test --locked -p nexo-core -p nexo-mobile
+
+  # Con una etiqueta v*, y solo si los tres instaladores y sus pruebas han salido bien.
+  publicar:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [escritorio, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: gh run download ${{ github.run_id }} --dir bajado
+      # Siempre con el mismo nombre: los enlaces del README llevan a la última versión sin tocarlos.
+      - run: |
+          mkdir salida
+          mv bajado/NexoDrop-Mac/*.dmg salida/NexoDrop-Mac.dmg
+          mv bajado/NexoDrop-Windows/*.exe salida/NexoDrop-Windows.exe
+          mv bajado/NexoDrop-Android/*.apk salida/NexoDrop-Android.apk
+      - run: gh release create "$VERSION" salida/* --verify-tag --title "NexoDrop ${VERSION#v}" --notes-file "docs/versiones/$VERSION.md"

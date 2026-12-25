@@ -967,6 +967,7 @@ async fn answers_at_every_address_it_tells() {
     assert!(!ips.is_empty() || std::env::var_os("CI").is_none(), "sin red no se comprueba nada");
     for ip in ips {
         let (a, b) = (peer("Torre").await, peer("Portátil").await);
+        a.nexo.set_visibility(Visibility::Everyone);
         let found = b.nexo.connect_address((ip, a.nexo.port()).into()).await;
         assert_eq!(found.unwrap_or_else(|e| panic!("{ip}: {e}")), a.nexo.id());
         let link = b.nexo.state().open_links(a.nexo.id()).pop().unwrap();
