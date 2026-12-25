@@ -800,9 +800,14 @@ fn messages_from_older_versions_are_understood() {
 // ---- Redes -------------------------------------------------------------------
 
 const HOME: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 1));
-const TUNNEL: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 2));
 
-/// 127.0.0.1 hace de red de casa y 127.0.0.2, de Tailscale. Cada una se enciende y se apaga.
+/// `::1` es la otra dirección local que tienen todos los sistemas. Mac no tiene 127.0.0.2, que sirve donde no hay IPv6.
+fn tunnel() -> std::net::IpAddr {
+    let six = std::net::Ipv6Addr::LOCALHOST;
+    if std::net::UdpSocket::bind((six, 0)).is_ok() { six.into() } else { std::net::Ipv4Addr::new(127, 0, 0, 2).into() }
+}
+
+/// 127.0.0.1 hace de red de casa y [`tunnel`], de Tailscale. Cada una se enciende y se apaga.
 struct FakeNet {
     home: std::sync::atomic::AtomicBool,
     tunnel: std::sync::atomic::AtomicBool,
@@ -818,14 +823,14 @@ impl FakeNet {
     }
     fn on(&self, ip: std::net::IpAddr) -> bool {
         let flag = if ip == HOME { &self.home } else { &self.tunnel };
-        (ip == HOME || ip == TUNNEL) && flag.load(std::sync::atomic::Ordering::SeqCst)
+        (ip == HOME || ip == tunnel()) && flag.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
 impl Network for FakeNet {
     fn interfaces(&self) -> Vec<Interface> {
-        let all = [(HOME, Kind::Lan), (TUNNEL, Kind::Tailscale)];
-        all.into_iter().filter(|(ip, _)| self.on(*ip)).map(|(ip, kind)| Interface { ip, prefix: 32, kind }).collect()
+        let all = [(HOME, Kind::Lan), (tunnel(), Kind::Tailscale)];
+        all.into_iter().filter(|(ip, _)| self.on(*ip)).map(|(ip, kind)| Interface { ip, prefix: 128, kind }).collect()
     }
     fn source(&self, to: std::net::SocketAddr) -> Option<std::net::IpAddr> {
         let ip = to.ip().to_canonical();
@@ -910,7 +915,7 @@ async fn addresses_are_told_to_the_family_and_to_nobody_else() {
     let mine = [&phone, &tower, &mac];
     until("los tres", || mine.iter().all(|p| family_online(&p.nexo).len() == 2)).await;
 
-    let tunnel_of = |p: &Peer| format!("127.0.0.2:{}", p.nexo.port());
+    let tunnel_of = |p: &Peer| std::net::SocketAddr::new(tunnel(), p.nexo.port()).to_string();
     until("cada uno sabe dónde están los otros dos", || {
         mine.iter().all(|p| mine.iter().filter(|o| o.nexo.id() != p.nexo.id()).all(|o| saved(p).contains(&tunnel_of(o))))
     })
@@ -939,12 +944,12 @@ async fn whoever_answers_at_a_known_address_must_prove_who_it_is() {
     pair(&a, &b).await;
     b.nexo.shutdown();
     until("se ha ido", || vias(&a).is_empty()).await;
-    let spot = |ip| crate::network::Spot { addr: (ip, thief.nexo.port()).into(), tunnel: ip == TUNNEL };
+    let spot = |ip| crate::network::Spot { addr: (ip, thief.nexo.port()).into(), tunnel: ip == tunnel() };
     {
         let mut s = a.nexo.state();
         let t = s.settings.trusted.get_mut(&b.nexo.id()).unwrap();
-        (t.last_addr, t.far_addr) = (Some(spot(HOME).addr), Some(spot(TUNNEL).addr));
-        t.spots = vec![spot(HOME), spot(TUNNEL)];
+        (t.last_addr, t.far_addr) = (Some(spot(HOME).addr), Some(spot(tunnel()).addr));
+        t.spots = vec![spot(HOME), spot(tunnel())];
     }
     assert!(a.nexo.connect(b.nexo.id()).await.is_err());
     a.clip.copy(ClipContent::text("secreto"), false);
@@ -953,12 +958,28 @@ async fn whoever_answers_at_a_known_address_must_prove_who_it_is() {
     assert!(thief.nexo.snapshot().devices.is_empty(), "ni siquiera sabe quién ha llamado");
 }
 
+/// Con las direcciones de verdad de esta máquina, y no con las del bucle local: cada sistema contesta a su manera cuando
+/// tiene varias.
+#[tokio::test(flavor = "multi_thread")]
+async fn answers_at_every_address_it_tells() {
+    let system = crate::network::System;
+    let ips: Vec<_> = system.interfaces().into_iter().map(|i| i.ip).filter(|ip| ip.is_ipv4() && !ip.is_loopback()).collect();
+    assert!(!ips.is_empty() || std::env::var_os("CI").is_none(), "sin red no se comprueba nada");
+    for ip in ips {
+        let (a, b) = (peer("Torre").await, peer("Portátil").await);
+        let found = b.nexo.connect_address((ip, a.nexo.port()).into()).await;
+        assert_eq!(found.unwrap_or_else(|e| panic!("{ip}: {e}")), a.nexo.id());
+        let link = b.nexo.state().open_links(a.nexo.id()).pop().unwrap();
+        assert_eq!(link.remote_address().ip().to_canonical(), ip);
+    }
+}
+
 /// Estar en el mismo Tailscale no abre ninguna puerta.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shared_tunnel_gives_no_access() {
     let net = FakeNet::new(false, true);
     let (a, stranger) = (peer_in("Torre", &net, None).await, peer_in("Vecino", &net, None).await);
-    let door = (TUNNEL, a.nexo.port()).into();
+    let door = (tunnel(), a.nexo.port()).into();
     assert!(stranger.nexo.pair_with_address(door).await.is_err());
     assert!(a.nexo.snapshot().prompts.is_empty() && a.nexo.snapshot().devices.is_empty());
 }
