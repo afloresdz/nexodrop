@@ -5,6 +5,7 @@
 mod audio;
 mod catalog;
 mod clipboard;
+mod congestion;
 mod discovery;
 mod engine;
 mod error;

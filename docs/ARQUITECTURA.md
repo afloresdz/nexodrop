@@ -31,7 +31,7 @@ para actuar. La app de Android implementa ese `Host` en Kotlin y reutiliza todo 
 6. **Archivos.** Oferta → aceptación con los bytes que ya se tienen → hasta cuatro archivos en paralelo → BLAKE3 de cada
    uno. Se escriben en `.nexo-partial` y solo aparecen con su nombre cuando están completos y verificados. El motor parte cada
    envío en sesenta tramos y guarda a qué velocidad fue cada uno: es lo que dibuja el gráfico. Lo que ya estaba de un intento
-   anterior no cuenta como velocidad.
+   anterior no cuenta como velocidad. El disco va en su propio hilo, al leer y al escribir, para que la red no lo espere.
 7. **Portapapeles.** Reloj de Lamport que arranca en la hora del equipo. Solo desempata copias hechas con menos de cinco
    segundos de diferencia: fuera de eso vale la última en llegar, aunque un equipo tenga mal la hora. Tras escribir se relee
    lo escrito para no reenviarlo.
@@ -70,6 +70,10 @@ qué conexión quedarse, en `links.rs`.
   prueban con los datos del móvil.
 - **Fuera de la red local** no se turnan los cascos, y las imágenes copiadas de más de 1 MB no salen solas. Lo que la persona envía a
   propósito va siempre.
+- **Un paquete perdido no siempre es una red llena.** El control de congestión habitual (Cubic) frena un 30 % con cada pérdida, y por
+  wifi se pierden paquetes sueltos con la red libre. El de `congestion.rs` es Cubic, pero solo frena si además los paquetes esperan en
+  cola, si se pierde más del 2 % o si la red avisa. BBR también llenaba el enlace en las pruebas, pero tirando uno de cada cuatro
+  paquetes.
 - **Varias subredes en casa** (192.168.4.x, 192.168.45.x…): si los routers se conocen, funciona igual que en una. mDNS no pasa de un
   router a otro, así que el primer emparejado se hace por dirección; los demás equipos se enteran por la familia. Con routers en
   cascada solo se puede llamar hacia arriba, y dos equipos que cuelgan de routers distintos no se alcanzan sin un túnel.

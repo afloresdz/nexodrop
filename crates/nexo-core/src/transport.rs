@@ -1,10 +1,10 @@
 //! QUIC con TLS 1.3 mutuo. Los certificados son autofirmados: el handshake prueba la
 //! posesión de la clave y la confianza se decide después comparando el `DeviceId`.
 
-use std::{net::{Ipv6Addr, SocketAddr, UdpSocket}, sync::Arc, time::Duration};
+use std::{net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket}, sync::Arc, time::Duration};
 
 use quinn::{
-    Connection, Endpoint, IdleTimeout, TransportConfig, VarInt,
+    AckFrequencyConfig, Connection, Endpoint, IdleTimeout, TransportConfig, VarInt,
     crypto::rustls::{QuicClientConfig, QuicServerConfig},
 };
 use rustls::{
@@ -18,6 +18,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use socket2::{Domain, Protocol, Socket, Type};
 
 use crate::{
+    congestion::CalmConfig,
     error::{Error, Result},
     identity::{DeviceId, Identity},
     network::{Path, Via},
@@ -130,7 +131,7 @@ impl Transport {
         far.transport_config(Arc::new(transport_config(true)));
         server.transport_config(Arc::new(transport_config(false)));
 
-        let socket = dual_stack(port).or_else(|_| UdpSocket::bind(("0.0.0.0", port)))?;
+        let socket = open(port, true).or_else(|_| open(port, false))?;
         let endpoint = Endpoint::new(Default::default(), Some(server), socket, Arc::new(quinn::TokioRuntime))?;
         Ok(Self { endpoint, identity, provider, far: Arc::new(far) })
     }
@@ -203,15 +204,18 @@ impl Transport {
     }
 }
 
-/// Un solo socket para IPv6 e IPv4. Windows lo abre solo para IPv6 si no se le pide lo contrario, y casi todas
+/// Con `six`, un solo socket para IPv6 e IPv4. Windows lo abre solo para IPv6 si no se le pide lo contrario, y casi todas
 /// las redes de casa son IPv4. Falla si el sistema no tiene IPv6.
-fn dual_stack(port: u16) -> std::io::Result<UdpSocket> {
-    let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP))?;
-    socket.set_only_v6(false)?;
+fn open(port: u16, six: bool) -> std::io::Result<UdpSocket> {
+    let socket = Socket::new(if six { Domain::IPV6 } else { Domain::IPV4 }, Type::DGRAM, Some(Protocol::UDP))?;
+    if six {
+        socket.set_only_v6(false)?;
+    }
     // Sitio para una ráfaga mientras el procesador duerme. Es una petición: cada sistema pone su tope.
-    let _ = [4, 2, 1].iter().any(|mb| socket.set_recv_buffer_size(mb << 20).is_ok());
+    let _ = [8, 6, 4, 2, 1].iter().any(|mb| socket.set_recv_buffer_size(mb << 20).is_ok());
     let _ = socket.set_send_buffer_size(1 << 20);
-    socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)).into())?;
+    let any: IpAddr = if six { Ipv6Addr::UNSPECIFIED.into() } else { Ipv4Addr::UNSPECIFIED.into() };
+    socket.bind(&SocketAddr::new(any, port).into())?;
     Ok(socket.into())
 }
 
@@ -237,6 +241,11 @@ fn transport_config(far: bool) -> TransportConfig {
     t.receive_window(VarInt::from_u32(32 << 20));
     // Lo que se deja en cola cuenta ya como enviado: con más, el progreso marcaría 100 % mucho antes de llegar.
     t.send_window(4 << 20);
+    t.congestion_controller_factory(Arc::new(CalmConfig));
+    // Por wifi, avisar de cada par de paquetes recibidos quita sitio a los propios datos.
+    let mut acks = AckFrequencyConfig::default();
+    acks.ack_eliciting_threshold(VarInt::from_u32(8)).max_ack_delay(Some(Duration::from_millis(10)));
+    t.ack_frequency_config(Some(acks));
     t
 }
 

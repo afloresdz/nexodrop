@@ -395,6 +395,8 @@ async fn content_lent_by_another_app_arrives_like_any_file() {
     let id = a.nexo.send_shared(b.nexo.id(), vec![lend("tarde.jpg", &gone, 10)]);
     until("falla", || a.nexo.snapshot().transfers.iter().any(|t| t.id == id && t.state == TransferState::Failed)).await;
     assert!(!b.downloads().join("tarde.jpg").exists());
+    let shown = a.nexo.snapshot().transfers.into_iter().find(|t| t.id == id).unwrap().error.unwrap();
+    assert!(shown.contains(&std::fs::File::open(&gone).unwrap_err().to_string()), "quien envía ve el motivo: {shown}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

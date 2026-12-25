@@ -53,6 +53,8 @@ jobs:
           if-no-files-found: error
       # Al final: si una prueba falla se ve en rojo, pero el instalador ya está subido.
       - run: cargo test --locked -p nexo-core -p nexo-platform
+      # Lo más que da el motor en cada sistema, sin red de por medio.
+      - run: cargo test --release --locked -p nexo-core -- --ignored --nocapture throughput
 
   android:
     name: NexoDrop-Android

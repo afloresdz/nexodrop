@@ -2,7 +2,9 @@
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    fs::File,
+    io::{Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
@@ -10,10 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use bytes::Bytes;
 use quinn::{Connection, RecvStream, SendStream, VarInt};
 use tokio::{
-    fs::File,
-    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
     sync::{Semaphore, mpsc},
     task::JoinSet,
 };
@@ -33,6 +34,8 @@ use crate::{
 
 const CHUNK: usize = 512 << 10;
 const PARALLEL: usize = 4;
+/// Bloques en espera entre el disco y la red. Bastan para que ninguno de los dos pare al otro.
+const AHEAD: usize = 4;
 /// En cuántos tramos se parte un envío para dibujar su velocidad.
 const STRETCHES: usize = 60;
 const CANCELLED: VarInt = VarInt::from_u32(7);
@@ -349,7 +352,7 @@ impl Nexo {
             return;
         }
         let res = tokio::select! {
-            r = pull_file(&mut recv, plan, &incoming.done) => r,
+            r = pull_file(&mut recv, plan, &incoming.done, &incoming.cancel) => r,
             _ = incoming.cancel.cancelled() => {
                 let _ = recv.stop(CANCELLED);
                 return;
@@ -461,63 +464,68 @@ impl Drop for ResetOnDrop<'_> {
     }
 }
 
-async fn push_file(conn: &Connection, head: FileHead, src: Source, offset: u64, done: &AtomicU64) -> Result<()> {
-    let mut file = match src.local {
-        Local::Path(path) => File::open(path).await?,
-        Local::Open(open) => {
-            File::from_std(tokio::task::spawn_blocking(open).await.map_err(|e| Error::Net(e.to_string()))??)
-        }
-    };
+async fn push_file(conn: &Connection, head: FileHead, src: Source, offset: u64, done: &Arc<AtomicU64>) -> Result<()> {
+    let Source { offered, local } = src;
+    // Antes que el stream: si no se puede abrir, el motivo lo sabe este equipo y no el que recibe.
+    let file = tokio::task::spawn_blocking(move || match local {
+        Local::Path(path) => File::open(path),
+        Local::Open(open) => open(),
+    })
+    .await
+    .map_err(|e| Error::Net(e.to_string()))??;
     let mut send = conn.open_uni().await?;
     send_msg(&mut send, &head).await?;
-    let (mut hash, mut pos, mut buf) = (blake3::Hasher::new(), 0u64, vec![0; CHUNK]);
-    while pos < src.offered.size {
-        let want = (src.offered.size - pos).min(CHUNK as u64) as usize;
-        let n = file.read(&mut buf[..want]).await?;
-        if n == 0 {
-            return Err(Error::Protocol(format!("{} cambió durante el envío", src.offered.path)));
-        }
-        hash.update(&buf[..n]);
-        // Lo que el receptor ya tiene se lee para la huella, pero no se envía.
-        let skip = offset.saturating_sub(pos).min(n as u64) as usize;
-        send.write_all(&buf[skip..n]).await?;
-        pos += n as u64;
-        done.fetch_add(n as u64, Relaxed);
+    let (tx, mut blocks) = mpsc::channel(AHEAD);
+    let reader = tokio::task::spawn_blocking({
+        let done = done.clone();
+        move || read_blocks(file, &offered, offset, &tx, &done)
+    });
+    while let Some(block) = blocks.recv().await {
+        let n = block.len() as u64;
+        send.write_chunk(block).await?;
+        done.fetch_add(n, Relaxed);
     }
-    send.write_all(hash.finalize().as_bytes()).await?;
+    let hash = reader.await.map_err(|e| Error::Net(e.to_string()))??;
+    send.write_all(hash.as_bytes()).await?;
     send.finish()?;
     Ok(())
 }
 
-async fn pull_file(recv: &mut RecvStream, plan: &Plan, done: &AtomicU64) -> Result<PathBuf> {
-    let mut file =
-        File::options().read(true).write(true).create(true).truncate(false).open(&plan.partial).await?;
-    let mut hash = blake3::Hasher::new();
-    let mut pos = 0u64;
-    let mut buf = vec![0; CHUNK];
-    while pos < plan.offset {
-        let want = (plan.offset - pos).min(CHUNK as u64) as usize;
-        file.read_exact(&mut buf[..want]).await?;
-        hash.update(&buf[..want]);
-        pos += want as u64;
-        done.fetch_add(want as u64, Relaxed);
+/// Lee el archivo y calcula su huella en un hilo aparte, para que la red no espere al disco ni al revés.
+fn read_blocks(
+    mut file: File, offered: &OfferedFile, offset: u64, out: &mpsc::Sender<Bytes>, done: &AtomicU64,
+) -> Result<blake3::Hash> {
+    let (mut hash, mut pos) = (blake3::Hasher::new(), 0u64);
+    while pos < offered.size && !out.is_closed() {
+        let want = (offered.size - pos).min(CHUNK as u64);
+        let mut block = Vec::with_capacity(want as usize);
+        if (&mut file).take(want).read_to_end(&mut block)? as u64 != want {
+            return Err(Error::Protocol(format!("{} cambió durante el envío", offered.path)));
+        }
+        hash.update(&block);
+        // Lo que el receptor ya tiene se lee para la huella, pero no se envía.
+        let skip = offset.saturating_sub(pos).min(want);
+        done.fetch_add(skip, Relaxed);
+        pos += want;
+        if skip < want && out.blocking_send(Bytes::from(block).slice(skip as usize..)).is_err() {
+            return Err(Error::Cancelled);
+        }
     }
-    file.set_len(plan.offset).await?;
-    file.seek(std::io::SeekFrom::Start(plan.offset)).await?;
+    Ok(hash.finalize())
+}
 
-    while pos < plan.offered.size {
-        let want = (plan.offered.size - pos).min(CHUNK as u64) as usize;
-        let n = recv.read(&mut buf[..want]).await?.ok_or(Error::Lost)?;
-        hash.update(&buf[..n]);
-        file.write_all(&buf[..n]).await?;
-        pos += n as u64;
-        done.fetch_add(n as u64, Relaxed);
-    }
-    file.flush().await?;
-    drop(file);
-    let mut want = [0; 32];
-    recv.read_exact(&mut want).await?;
-    if hash.finalize() != want {
+async fn pull_file(
+    recv: &mut RecvStream, plan: &Plan, done: &Arc<AtomicU64>, cancel: &CancellationToken,
+) -> Result<PathBuf> {
+    let (tx, blocks) = mpsc::channel(AHEAD);
+    let writer = tokio::task::spawn_blocking({
+        let (partial, offset, done, cancel) = (plan.partial.clone(), plan.offset, done.clone(), cancel.clone());
+        move || write_blocks(&partial, offset, blocks, &done, &cancel)
+    });
+    let received = pull_blocks(recv, plan.offered.size - plan.offset, tx, done).await;
+    // Se espera al disco también si la red ha fallado: lo que ya ha llegado sirve para seguir luego.
+    let hash = writer.await.map_err(|e| Error::Net(e.to_string()))??;
+    if hash != received? {
         let _ = tokio::fs::remove_file(&plan.partial).await;
         return Err(Error::Corrupt(plan.name.clone()));
     }
@@ -525,6 +533,72 @@ async fn pull_file(recv: &mut RecvStream, plan: &Plan, done: &AtomicU64) -> Resu
     tokio::task::spawn_blocking(move || files::place(&tmp, &dir, &name))
         .await
         .map_err(|e| Error::Net(e.to_string()))?
+}
+
+/// Pasa al disco bloques llenos: la red entrega de paquete en paquete, y escribirlos así cuesta más que recibirlos.
+async fn pull_blocks(
+    recv: &mut RecvStream, mut left: u64, out: mpsc::Sender<Vec<u8>>, done: &AtomicU64,
+) -> Result<[u8; 32]> {
+    while left > 0 {
+        let mut block = vec![0; left.min(CHUNK as u64) as usize];
+        let mut n = 0;
+        let mut end = Ok(());
+        while n < block.len() {
+            match recv.read(&mut block[n..]).await {
+                Ok(Some(k)) => {
+                    n += k;
+                    done.fetch_add(k as u64, Relaxed);
+                }
+                Ok(None) => {
+                    end = Err(Error::Lost);
+                    break;
+                }
+                Err(e) => {
+                    end = Err(e.into());
+                    break;
+                }
+            }
+        }
+        block.truncate(n);
+        left -= n as u64;
+        // Si el disco ha fallado, el motivo lo da quien escribe.
+        out.send(block).await.map_err(|_| Error::Lost)?;
+        end?;
+    }
+    let mut hash = [0; 32];
+    recv.read_exact(&mut hash).await?;
+    Ok(hash)
+}
+
+/// Escribe y calcula la huella en un hilo aparte. Termina cuando no van a llegar más bloques.
+fn write_blocks(
+    partial: &Path, offset: u64, mut blocks: mpsc::Receiver<Vec<u8>>, done: &AtomicU64, cancel: &CancellationToken,
+) -> Result<blake3::Hash> {
+    if cancel.is_cancelled() {
+        return Err(Error::Cancelled);
+    }
+    let mut file = File::options().read(true).write(true).create(true).truncate(false).open(partial)?;
+    let mut hash = blake3::Hasher::new();
+    let mut buf = vec![0; CHUNK];
+    let mut pos = 0u64;
+    while pos < offset {
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let want = (offset - pos).min(CHUNK as u64) as usize;
+        file.read_exact(&mut buf[..want])?;
+        hash.update(&buf[..want]);
+        pos += want as u64;
+        done.fetch_add(want as u64, Relaxed);
+    }
+    drop(buf);
+    file.set_len(offset)?;
+    file.seek(SeekFrom::Start(offset))?;
+    while let Some(block) = blocks.blocking_recv() {
+        hash.update(&block);
+        file.write_all(&block)?;
+    }
+    Ok(hash.finalize())
 }
 
 /// Decide dónde irá cada archivo y cuánto se puede reanudar.
