@@ -114,9 +114,9 @@ cada página:
 
 | | | La primera vez |
 |---|---|---|
-| **Mac** | [NexoDrop-Mac](https://github.com/afloresdz/nexodrop/actions/runs/51663306524) | Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente |
-| **Windows** | [NexoDrop-Windows](https://github.com/afloresdz/nexodrop/actions/runs/51663306524) | Más información → Ejecutar de todas formas |
-| **Android 11 o posterior** | [NexoDrop-Android](https://github.com/afloresdz/nexodrop/actions/runs/51669703238) | Permitir «Instalar apps desconocidas» |
+| **Mac** | [NexoDrop-Mac](https://github.com/afloresdz/nexodrop/actions/runs/51776854014) | Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente |
+| **Windows** | [NexoDrop-Windows](https://github.com/afloresdz/nexodrop/actions/runs/51776854014) | Más información → Ejecutar de todas formas |
+| **Android 11 o posterior** | [NexoDrop-Android](https://github.com/afloresdz/nexodrop/actions/runs/51776854014) | Permitir «Instalar apps desconocidas» |
 
 El sistema avisa porque los instaladores aún no van firmados por un desarrollador registrado.
 
