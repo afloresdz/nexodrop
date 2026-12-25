@@ -1,7 +1,7 @@
 <script lang="ts">
   import { scale } from "svelte/transition";
   import { skin } from "./lib/art";
-  import { live, percent, platformName } from "./lib/format";
+  import { live, percent, platformName, viaName } from "./lib/format";
   import type { Device, Me, Transfer } from "./lib/types";
   import Battery from "./Battery.svelte";
   import DeviceArt from "./DeviceArt.svelte";
@@ -15,10 +15,12 @@
   const d = $derived(device ?? me);
   const online = $derived(device?.online ?? true);
   const fresh = $derived(device !== null && !device.trusted);
-  const charge = $derived(online && !fresh && d.battery != null);
-  const status = $derived(!device ? "Este equipo" : fresh ? "Emparejar" : online ? platformName[d.platform] : "Desconectado");
+  const small = $derived(d.form === "phone" || d.form === "tablet");
+  // En los aparatos estrechos no caben los dos: si no está en la red local, eso va antes que la batería.
+  const charge = $derived(online && !fresh && d.battery != null && !(small && device?.via));
+  const status = $derived(!device ? "Este equipo" : fresh ? "Emparejar" : online ? (device.via ? viaName[device.via] : platformName[d.platform]) : "Desconectado");
   // En los aparatos estrechos, si hay batería sobra decir el sistema: ya se ve qué es.
-  const brief = $derived(charge && (d.form === "phone" || d.form === "tablet"));
+  const brief = $derived(charge && small);
   const now = $derived(transfers.find(live));
 
   // Al terminar un envío, la pantalla lo celebra un momento.

@@ -36,6 +36,7 @@ pub fn host(audio: bool) -> Host {
         clipboard: clipboard(),
         audio: if audio { audio_router() } else { None },
         battery: battery.map(|_| Arc::new(self::battery) as _),
+        network: None,
     }
 }
 

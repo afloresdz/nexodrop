@@ -19,6 +19,8 @@ use crate::{
     family::{MAX_RELATIVES, Relative},
     files::partial_dir,
     identity::{DeviceId, Identity},
+    links::{Link, Wait},
+    network::{self, Interface, Network, Spot, Via},
     pairing,
     protocol::{
         Clip, Form, LIMIT_STRANGER, LIMIT_TRUSTED, PairMsg, Platform, Reply, Request, Status,
@@ -34,6 +36,8 @@ const PROMPT_TIMEOUT: Duration = Duration::from_secs(90);
 const EVERYONE_FOR: Duration = Duration::from_secs(600);
 const CLIP_POLL: Duration = Duration::from_millis(350);
 const CLIP_HISTORY: usize = 24;
+/// Imagen más grande que sale sola fuera de la red local.
+const CLIP_FAR: usize = 1 << 20;
 /// Margen en el que dos copias en equipos distintos cuentan como simultáneas.
 const CLIP_RACE: Duration = Duration::from_secs(5);
 
@@ -52,6 +56,8 @@ pub struct Host {
     pub clipboard: Option<Arc<dyn Clipboard>>,
     pub audio: Option<Arc<dyn AudioRouter>>,
     pub battery: Option<Arc<Battery>>,
+    /// Cómo se mira la red. Sin poner nada, la del sistema.
+    pub network: Option<Arc<dyn Network>>,
 }
 
 /// Porcentaje y si está cargando.
@@ -83,7 +89,7 @@ pub enum Event {
 
 /// Lo que contesta la persona a una pregunta.
 #[derive(Clone, Copy, Default)]
-struct Answer {
+pub(crate) struct Answer {
     accept: bool,
     /// Al emparejar: el otro equipo también es suyo.
     mine: bool,
@@ -98,6 +104,7 @@ pub(crate) struct Inner {
     pub identity: Arc<Identity>,
     pub transport: Transport,
     pub host: Host,
+    pub network: Arc<dyn Network>,
     /// Las lecturas de cascos van de una en una, para no guardar una vieja sobre otra nueva.
     pub headset_reads: tokio::sync::Mutex<()>,
     pub stop: CancellationToken,
@@ -116,11 +123,17 @@ pub(crate) struct Inner {
 pub(crate) struct State {
     pub settings: Settings,
     everyone_until: Option<Instant>,
-    nearby: HashMap<DeviceId, Nearby>,
-    links: HashMap<DeviceId, Vec<Connection>>,
+    pub nearby: HashMap<DeviceId, Nearby>,
+    pub links: HashMap<DeviceId, Vec<Link>>,
     pub status: HashMap<DeviceId, Status>,
-    dialing: HashMap<DeviceId, Instant>,
-    prompts: Vec<(Prompt, Option<oneshot::Sender<Answer>>)>,
+    pub dialing: HashMap<DeviceId, Wait>,
+    /// Las redes de este equipo y las direcciones que cuenta a los de la misma persona.
+    pub interfaces: Vec<Interface>,
+    pub spots: Vec<Spot>,
+    pub spots_at: u64,
+    /// Una VPN de este equipo no deja pasar la red local.
+    pub lan_hidden: bool,
+    pub prompts: Vec<(Prompt, Option<oneshot::Sender<Answer>>)>,
     clips: VecDeque<(Clip, u64)>,
     clock: u64,
     battery: Option<(u8, bool)>,
@@ -132,9 +145,9 @@ pub(crate) struct State {
     pub incoming: HashMap<(DeviceId, u64), Arc<Incoming>>,
 }
 
-struct Nearby {
-    info: Announcement,
-    since: Instant,
+pub(crate) struct Nearby {
+    pub info: Announcement,
+    pub since: Instant,
 }
 
 impl State {
@@ -147,15 +160,6 @@ impl State {
             Some(t) if t > Instant::now() => Visibility::Everyone,
             _ => self.settings.visibility,
         }
-    }
-
-    /// Conexión viva más reciente.
-    pub fn link(&self, id: DeviceId) -> Option<Connection> {
-        self.links.get(&id)?.iter().rev().find(|c| c.close_reason().is_none()).cloned()
-    }
-
-    fn linked(&self) -> impl Iterator<Item = (DeviceId, Connection)> + '_ {
-        self.links.keys().filter_map(|&id| Some((id, self.link(id)?)))
     }
 
     pub fn trusted_links(&self) -> Vec<(DeviceId, Connection)> {
@@ -194,12 +198,6 @@ impl State {
         });
         (look, false)
     }
-
-    fn addresses(&self, id: DeviceId) -> Vec<SocketAddr> {
-        let mut out = self.nearby.get(&id).map(|n| n.info.addrs.clone()).unwrap_or_default();
-        out.extend(self.trusted(id).and_then(|t| t.last_addr).filter(|a| !out.contains(a)));
-        out
-    }
 }
 
 impl Nexo {
@@ -209,11 +207,15 @@ impl Nexo {
         let transport = Transport::bind(identity.clone(), options.port)
             .or_else(|_| Transport::bind(identity.clone(), 0))?;
         let battery = host.battery.as_ref().and_then(|f| f());
+        let network = host.network.clone().unwrap_or_else(|| Arc::new(network::System));
+        let interfaces = network.interfaces();
+        let spots = network::own_spots(&interfaces, transport.port());
         let nexo = Self(Arc::new(Inner {
             runtime: tokio::runtime::Handle::current(),
             identity,
             transport,
             host,
+            network,
             headset_reads: Default::default(),
             stop: CancellationToken::new(),
             metering: AtomicBool::new(false),
@@ -226,6 +228,10 @@ impl Nexo {
                 links: HashMap::new(),
                 status: HashMap::new(),
                 dialing: HashMap::new(),
+                interfaces,
+                spots,
+                spots_at: now_ms(),
+                lan_hidden: false,
                 prompts: Vec::new(),
                 clips: VecDeque::new(),
                 clock: 0,
@@ -320,6 +326,7 @@ impl Nexo {
                     trusted: s.trusted(id).is_some(),
                     family: s.settings.family.has(id),
                     online: s.link(id).is_some() || (s.trusted(id).is_none() && s.nearby.contains_key(&id)),
+                    via: s.via(id).filter(|v| *v != Via::Lan),
                     prefs: s.trusted(id).map(|t| t.prefs).unwrap_or_default(),
                 }
             })
@@ -343,6 +350,9 @@ impl Nexo {
                 port: self.port(),
                 has_audio: self.0.host.audio.is_some(),
                 family: s.settings.family.others(me).next().is_some(),
+                // Si aun así están todos conectados, no hay nada que arreglar.
+                lan_hidden: s.lan_hidden && !s.settings.trusted.keys().any(|id| s.close_by(*id))
+                    && (s.settings.trusted.is_empty() || s.settings.trusted.keys().any(|id| s.link(*id).is_none())),
             },
             devices,
             headsets: s.headset_views(me),
@@ -432,17 +442,6 @@ impl Nexo {
         self.pair_over(conn).await
     }
 
-    /// Conecta por dirección, para redes que bloquean mDNS.
-    pub async fn connect_address(&self, addr: SocketAddr) -> Result<DeviceId> {
-        let conn = self.0.transport.dial(&[addr], None).await?;
-        let id = peer_id(&conn)?;
-        if id == self.id() {
-            return Err(Error::UnknownDevice);
-        }
-        self.adopt(conn)?;
-        Ok(id)
-    }
-
     pub async fn pair_with_address(&self, addr: SocketAddr) -> Result<DeviceId> {
         let id = self.connect_address(addr).await?;
         self.pair(id).await?;
@@ -507,7 +506,7 @@ impl Nexo {
         if !self.state().settings.clipboard {
             return Err(Error::Protocol("el portapapeles compartido está desactivado".into()));
         }
-        Ok(self.spread_clip(content, to))
+        Ok(self.spread_clip(content, to, true))
     }
 
     pub fn clip_image(&self, clip: u64) -> Option<Vec<u8>> {
@@ -544,7 +543,7 @@ impl Nexo {
         let _ = self.0.events.send(event);
     }
 
-    fn save(&self) {
+    pub(crate) fn save(&self) {
         {
             let _turn = self.0.saving.lock().unwrap_or_else(|e| e.into_inner());
             let settings = self.state().settings.clone();
@@ -602,6 +601,9 @@ impl Nexo {
     }
 
     async fn maintain_loop(&self) {
+        // El móvil avisa él mismo cuando cambia de red.
+        let phone = matches!(self.0.host.form, Form::Phone | Form::Tablet);
+        let look = if phone { 30 } else { 5 };
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         let mut seconds = 0u64;
         loop {
@@ -620,7 +622,11 @@ impl Nexo {
                 self.announce();
                 self.touch();
             }
+            if seconds.is_multiple_of(look) || seconds == 1 {
+                self.refresh_network(false).await;
+            }
             self.reconnect();
+            self.retire();
             if seconds.is_multiple_of(60)
                 && let Some(read) = self.0.host.battery.clone() {
                     let now = tokio::task::spawn_blocking(move || read()).await.ok().flatten();
@@ -632,53 +638,7 @@ impl Nexo {
         }
     }
 
-    /// Mantiene un enlace con cada dispositivo de confianza. Marca primero el de menor
-    /// identificador; el otro espera unos segundos por si el primero no puede.
-    fn reconnect(&self) {
-        let due: Vec<DeviceId> = {
-            let mut s = self.state();
-            let now = Instant::now();
-            let ids: Vec<DeviceId> = s.settings.trusted.keys().copied().collect();
-            ids.into_iter()
-                .filter(|&id| {
-                    let patient = self.id() > id
-                        && s.nearby.get(&id).is_some_and(|n| now - n.since < Duration::from_secs(5));
-                    let ready = s.dialing.get(&id).is_none_or(|t| *t <= now);
-                    let go = ready && !patient && s.link(id).is_none() && !s.addresses(id).is_empty();
-                    if go {
-                        let wait = if s.nearby.contains_key(&id) { 6 } else { 20 };
-                        s.dialing.insert(id, now + Duration::from_secs(wait));
-                    }
-                    go
-                })
-                .collect()
-        };
-        for id in due {
-            self.spawn(|n| async move {
-                if let Err(e) = n.connect(id).await {
-                    tracing::debug!("{id:?}: {e}");
-                }
-            });
-        }
-    }
-
     // ---- Conexiones -----------------------------------------------------------
-
-    pub(crate) async fn connect(&self, id: DeviceId) -> Result<Connection> {
-        let addrs = {
-            let s = self.state();
-            if let Some(conn) = s.link(id) {
-                return Ok(conn);
-            }
-            s.addresses(id)
-        };
-        if addrs.is_empty() {
-            return Err(Error::Unreachable);
-        }
-        let conn = self.0.transport.dial(&addrs, Some(id)).await?;
-        self.adopt(conn.clone())?;
-        Ok(conn)
-    }
 
     pub(crate) fn trusted_link(&self, id: DeviceId) -> Result<Connection> {
         let s = self.state();
@@ -688,6 +648,8 @@ impl Nexo {
 
     async fn accept_loop(&self) {
         while let Some(incoming) = self.0.transport.accept().await {
+            let far = network::tunnel_end(&self.state().interfaces, incoming.local_ip());
+            let Ok(incoming) = self.0.transport.welcome(incoming, far) else { continue };
             self.spawn(|n| async move {
                 let Ok(Ok(conn)) = tokio::time::timeout(Duration::from_secs(5), incoming).await else { return };
                 let Ok(id) = peer_id(&conn) else { return };
@@ -711,13 +673,14 @@ impl Nexo {
     }
 
     /// Registra una conexión ya autenticada y atiende lo que pida el otro extremo.
-    fn adopt(&self, conn: Connection) -> Result<()> {
+    pub(crate) fn adopt(&self, conn: Connection) -> Result<()> {
         let id = peer_id(&conn)?;
+        let via = self.via_of(&conn);
         {
             let mut s = self.state();
             let links = s.links.entry(id).or_default();
-            links.retain(|c| c.close_reason().is_none());
-            links.push(conn.clone());
+            links.retain(Link::alive);
+            links.push(Link::new(conn.clone(), via));
             // El otro puede haber reiniciado con el reloj cambiado: se vuelve a contar.
             if let Some(status) = s.status.get_mut(&id) {
                 status.seq = 0;
@@ -746,7 +709,9 @@ impl Nexo {
                     }
                 });
             }
-            let refused = match conn.close_reason() {
+            let end = conn.close_reason();
+            tracing::debug!("{id:?}: fin de la conexión con {}: {end:?}", conn.remote_address());
+            let refused = match end {
                 Some(ConnectionError::ApplicationClosed(c)) => Some(c.error_code),
                 _ => None,
             };
@@ -765,7 +730,7 @@ impl Nexo {
                 s.links.remove(&id);
                 // Quien no nos conoce no va a cambiar de idea enseguida: insistir solo gasta batería.
                 if refused {
-                    s.dialing.insert(id, Instant::now() + Duration::from_secs(20));
+                    s.dialing.insert(id, Wait { until: Instant::now() + Duration::from_secs(20), tries: 0 });
                 } else {
                     s.dialing.remove(&id);
                 }
@@ -783,27 +748,10 @@ impl Nexo {
             s.prompts.iter().any(|(p, _)| p.device == id)
                 || s.transfers.iter().any(|t| t.peer == id && !t.state.finished())
         };
-        for (id, conn) in s.linked() {
+        for (id, _) in s.linked() {
             if s.trusted(id).is_none() && !busy(id) {
-                conn.close(NOT_VISIBLE, b"not visible");
+                s.open_links(id).iter().for_each(|c| c.close(NOT_VISIBLE, b"not visible"));
             }
-        }
-    }
-
-    /// La conexión entrante sale del mismo socket en el que escucha el otro extremo,
-    /// así que su dirección sirve para volver a llamar.
-    fn remember_address(&self, id: DeviceId, conn: &Connection) {
-        let mut addr = conn.remote_address();
-        addr.set_ip(addr.ip().to_canonical());
-        let changed = match self.state().settings.trusted.get_mut(&id) {
-            Some(t) if t.last_addr != Some(addr) => {
-                t.last_addr = Some(addr);
-                true
-            }
-            _ => false,
-        };
-        if changed {
-            self.save();
         }
     }
 
@@ -903,6 +851,10 @@ impl Nexo {
                 self.on_remote_clip(id, clip, prefs);
                 Ok(Reply::Ok)
             }
+            // Desde lejos solo se quedarían sin nadie: el Bluetooth no llega.
+            (Request::ReleaseHeadset { .. } | Request::TakeHeadset { .. }, _) if !self.state().close_by(id) => {
+                Err(Error::TooFar(self.state().settings.name.clone()))
+            }
             (Request::ReleaseHeadset { address, auto }, Some(prefs)) if prefs.headsets => {
                 self.release_headset(id, &address, auto).await.map(|_| Reply::Ok)
             }
@@ -981,11 +933,12 @@ impl Nexo {
             for t in s.transfers.iter().filter(|t| t.peer == id) {
                 t.cancel.cancel();
             }
-            if let Some(conn) = s.link(id) {
+            let open = s.open_links(id);
+            if !open.is_empty() {
                 // Deja salir la respuesta antes de cerrar.
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(250)).await;
-                    conn.close(UNPAIRED, b"unpaired");
+                    open.iter().for_each(|c| c.close(UNPAIRED, b"unpaired"));
                 });
             }
             relative
@@ -1124,13 +1077,16 @@ impl Nexo {
             let t = s.trusted(id).filter(|_| !member.gone).cloned().unwrap_or_default();
             let blank = Relative {
                 id, member, name: t.name, platform: t.platform, form: t.form, look: t.look,
-                // Una dirección de enlace local solo sirve en la interfaz en la que se vio.
-                addr: t.last_addr.filter(|a| !matches!(a, SocketAddr::V6(v6) if v6.ip().is_unicast_link_local())),
+                addr: t.last_addr.filter(|a| network::clean_addr(*a)),
+                spots: t.spots, spots_at: t.spots_at,
             };
             if id != self.id() {
                 return blank;
             }
-            Relative { name: me.name.clone(), platform: me.platform, form: me.form, look: me.look.clone(), ..blank }
+            Relative {
+                name: me.name.clone(), platform: me.platform, form: me.form, look: me.look.clone(),
+                spots: s.spots.clone(), spots_at: s.spots_at, ..blank
+            }
         });
         list.collect()
     }
@@ -1145,7 +1101,7 @@ impl Nexo {
     }
 
     /// Cuenta la familia a los que están conectados. Los demás la recibirán al volver.
-    fn spread_family(&self, except: Option<DeviceId>) {
+    pub(crate) fn spread_family(&self, except: Option<DeviceId>) {
         let links = {
             let s = self.state();
             let mut links = s.trusted_links();
@@ -1158,9 +1114,9 @@ impl Nexo {
     }
 
     /// Junta la lista que manda otro equipo. Devuelve si era de la familia, que es a quien se le hace caso.
-    fn on_family(&self, from: DeviceId, theirs: Vec<Relative>) -> bool {
+    fn on_family(&self, from: DeviceId, mut theirs: Vec<Relative>) -> bool {
         let me = self.id();
-        let (changes, by, names) = {
+        let (changes, by, names, moved) = {
             let mut s = self.state();
             if !s.settings.family.has(from) || theirs.len() > MAX_RELATIVES {
                 return false;
@@ -1169,7 +1125,13 @@ impl Nexo {
             let mark = s.settings.family.mark(me);
             let changes = s.settings.family.merge(me, from, &list, now_ms());
             let mut names = Vec::new();
+            let mut moved = false;
             if !changes.expelled {
+                let places: Vec<_> = theirs
+                    .iter_mut()
+                    .filter(|r| r.spots_at > 0)
+                    .map(|r| (r.id, network::clean_spots(std::mem::take(&mut r.spots)), r.spots_at))
+                    .collect();
                 for r in theirs.into_iter().filter(|r| changes.joined.contains(&r.id)) {
                     let known = s.trusted(r.id).cloned().unwrap_or_default();
                     let new = Trusted {
@@ -1177,9 +1139,10 @@ impl Nexo {
                         platform: r.platform,
                         form: r.form,
                         look: catalog::clean(&r.look),
-                        last_addr: known.last_addr.or(r.addr),
+                        last_addr: known.last_addr.or(r.addr.filter(|a| network::clean_addr(*a))),
                         custom_look: known.custom_look,
                         prefs: DevicePrefs::default(),
+                        ..known
                     };
                     // Los que ya estaban antes de llegar este equipo no son noticia.
                     if r.member.at > mark {
@@ -1188,8 +1151,9 @@ impl Nexo {
                     s.settings.trusted.insert(r.id, new);
                     s.dialing.remove(&r.id);
                 }
+                moved = places.into_iter().fold(false, |any, (id, spots, at)| s.moved(me, from, id, spots, at) || any);
             }
-            (changes, s.name_of(from), names)
+            (changes, s.name_of(from), names, moved)
         };
         if changes.expelled {
             self.leave_family(from);
@@ -1201,7 +1165,7 @@ impl Nexo {
         for name in names {
             self.emit(Event::Joined { name, by: by.clone() });
         }
-        if changes.any {
+        if changes.any || moved {
             self.save();
             self.spread_family(Some(from));
             self.reconnect();
@@ -1338,12 +1302,15 @@ impl Nexo {
 
     fn on_local_clip(&self, content: ClipContent) {
         if self.state().settings.clipboard {
-            self.spread_clip(content, None);
+            self.spread_clip(content, None, false);
         }
     }
 
-    fn spread_clip(&self, content: ClipContent, to: Option<DeviceId>) -> usize {
+    /// `asked`: lo ha pedido la persona. Lo que sale solo no manda imágenes pesadas fuera de la red local: pueden ir con
+    /// los datos del móvil.
+    fn spread_clip(&self, content: ClipContent, to: Option<DeviceId>, asked: bool) -> usize {
         let me = self.id();
+        let heavy = !asked && matches!(&content, ClipContent::Image { png, .. } if png.len() > CLIP_FAR);
         let (clip, targets) = {
             let mut s = self.state();
             // La hora de partida evita volver a contar desde cero tras un reinicio.
@@ -1353,6 +1320,7 @@ impl Nexo {
             let mut targets = s.trusted_links();
             targets.retain(|(id, _)| {
                 to.map_or_else(|| s.trusted(*id).is_some_and(|t| t.prefs.clipboard), |to| to == *id)
+                    && (!heavy || s.close_by(*id))
             });
             (clip, targets)
         };
@@ -1394,6 +1362,31 @@ impl Nexo {
 }
 
 impl State {
+    /// `from` cuenta en qué direcciones escucha `id`. De las suyas manda lo que diga él; de las de otro, lo más reciente.
+    /// Devuelve si hay algo que contar a los demás. Los equipos de otras personas ni las reciben ni las dan.
+    fn moved(&mut self, me: DeviceId, from: DeviceId, id: DeviceId, spots: Vec<Spot>, at: u64) -> bool {
+        if id == me {
+            // Alguien guarda unas más nuevas que las de verdad: el reloj se atrasó. Se adelanta la marca y se repite.
+            let late = at > self.spots_at && spots != self.spots;
+            self.spots_at = self.spots_at.max(at.saturating_add(u64::from(late)));
+            return late;
+        }
+        if !self.settings.family.has(id) {
+            return false;
+        }
+        let Some(t) = self.settings.trusted.get_mut(&id) else { return false };
+        if id != from && at <= t.spots_at {
+            return false;
+        }
+        t.spots_at = at;
+        if t.spots == spots {
+            return false;
+        }
+        t.spots = spots;
+        self.dialing.remove(&id);
+        true
+    }
+
     fn push_clip(&mut self, clip: Clip) {
         let print = clip.content.fingerprint();
         self.clips.retain(|(c, _)| c.content.fingerprint() != print);

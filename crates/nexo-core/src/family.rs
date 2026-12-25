@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     identity::DeviceId,
+    network::Spot,
     protocol::{Form, Platform},
 };
 
@@ -42,8 +43,14 @@ pub(crate) struct Relative {
     pub form: Form,
     #[serde(default)]
     pub look: String,
+    /// Solo para las versiones que no conocen `spots`.
     #[serde(default)]
     pub addr: Option<SocketAddr>,
+    /// En qué direcciones escucha y desde cuándo, según él mismo.
+    #[serde(default)]
+    pub spots: Vec<Spot>,
+    #[serde(default)]
+    pub spots_at: u64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

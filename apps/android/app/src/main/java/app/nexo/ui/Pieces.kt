@@ -92,14 +92,29 @@ fun FileCard(t: Transfer, now: Long, modifier: Modifier = Modifier, open: () -> 
                 else Box(Modifier.size(54.dp), Alignment.Center) { FileIcon(t.title, t.files, 50.dp) }
                 Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
                     Line(t.title + if (t.files > 1 && '.' in t.title) " y ${t.files - 1} más" else "", Type.strong)
-                    Line(detail(t), Type.small, if (t.state == TransferState.failed) C.bad else C.soft, lines = 2)
+                    if (t.state != TransferState.active) Line(detail(t), Type.small, if (t.state == TransferState.failed) C.bad else C.soft, lines = 2)
                     if (!t.live) Line("${if (t.outgoing) "A" else "De"} ${t.deviceName}, ${ago(t.at, now)}", Type.small, C.soft)
                     else Line("${if (t.outgoing) "A" else "De"} ${t.deviceName}", Type.small, C.soft)
                 }
                 if (t.live) RoundButton(R.drawable.ic_x, "Cancelar ${t.title}", size = 38.dp, ink = C.soft, onClick = cancel)
                 else if (ready) Icon(if (t.files == 1) R.drawable.ic_arrow_square_out else R.drawable.ic_folder_open, 20.dp, C.soft, Modifier.padding(end = 6.dp))
             }
-            if (t.live) Bar(if (t.state == TransferState.waiting) null else t.percent, Modifier.padding(top = 12.dp, start = 2.dp, end = 2.dp, bottom = 2.dp))
+            if (t.state == TransferState.waiting) Bar(null, Modifier.padding(top = 12.dp, start = 2.dp, end = 2.dp, bottom = 2.dp))
+            if (t.state == TransferState.active) Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 3.dp)) {
+                var seen by remember { mutableStateOf<Int?>(null) }
+                val mark = seen?.let(t::stretch)
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Line("${t.percent} %", Type.figure)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Line(speed(mark?.second ?: t.rate), Type.strong)
+                        Line(when {
+                            mark != null -> "Al ${(mark.first * 100 + 50) / STRETCHES} %"
+                            else -> remaining(t).let { if (it.isEmpty()) detail(t) else "Quedan $it" }
+                        }, Type.small, C.soft)
+                    }
+                }
+                Flow(t, seen, Modifier.padding(top = 2.dp)) { seen = it }
+            }
         }
     }
 }

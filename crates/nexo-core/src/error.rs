@@ -26,6 +26,8 @@ pub enum Error {
     BadPairing,
     #[error("los cascos están ocupados: {0}")]
     HeadsetBusy(String),
+    #[error("{0} no está en la misma red, y por ella no pueden cambiar de equipo los cascos")]
+    TooFar(String),
     #[error("mensaje no válido: {0}")]
     Protocol(String),
     #[error("{0}")]

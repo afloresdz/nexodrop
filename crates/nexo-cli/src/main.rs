@@ -93,12 +93,16 @@ async fn run(nexo: &Nexo, line: &str) -> anyhow::Result<bool> {
             let s = nexo.snapshot();
             for (i, d) in s.devices.iter().enumerate() {
                 println!(
-                    "{}. {} {:?} emparejado={} propio={} en línea={}",
-                    i + 1, d.name, d.platform, d.trusted, d.family, d.online
+                    "{}. {} {:?} emparejado={} propio={} en línea={}{}",
+                    i + 1, d.name, d.platform, d.trusted, d.family, d.online,
+                    d.via.map(|v| format!(" por {v:?}")).unwrap_or_default()
                 );
             }
             for t in s.transfers {
-                println!("{} {:?} {}/{} {}", t.title, t.state, t.done, t.size, t.error.unwrap_or_default());
+                println!("{} {:?} {}/{} a {} KB/s {}", t.title, t.state, t.done, t.size, t.rate / 1000, t.error.unwrap_or_default());
+            }
+            if s.me.lan_hidden {
+                println!("una VPN de este equipo no deja pasar la red local");
             }
             for c in s.clips {
                 println!("copiado: {}", if c.image.is_some() { "[imagen]" } else { &c.text });

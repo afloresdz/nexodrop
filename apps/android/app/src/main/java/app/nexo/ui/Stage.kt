@@ -180,7 +180,7 @@ private fun Veil(content: @Composable BoxScope.() -> Unit) = Box(Modifier.fillMa
 @Composable
 private fun Caption(item: Item, s: Snapshot, modifier: Modifier) {
     val (name, note) = when (item) {
-        is Item.Other -> item.d.name to when { !item.d.trusted -> "Cerca de aquí"; item.d.online -> item.d.platform.label; else -> "Desconectado" }
+        is Item.Other -> item.d.name to when { !item.d.trusted -> "Cerca de aquí"; item.d.online -> item.d.via?.label ?: item.d.platform.label; else -> "Desconectado" }
         is Item.Mine -> item.me.name to if (item.me.form == Form.tablet) "Esta tableta" else "Este móvil"
         is Item.Cans -> item.h.name to when {
             item.h.moving -> "Cambiando de equipo"

@@ -31,7 +31,7 @@ const ESCENAS = {
       let n = 7;
       Math.random = () => (n = (n * 16807) % 2147483647) / 2147483647;
       const real = window.setInterval;
-      window.setInterval = (f, ms, ...r) => (ms === 150 ? setTimeout(() => { for (let i = 0; i < 74; i++) f(); }, 60) : real(f, ms, ...r));
+      window.setInterval = (f, ms, ...r) => (ms === 150 ? setTimeout(() => { for (let i = 0; i < 80; i++) f(); }, 60) : real(f, ms, ...r));
     });
     await p.goto(demo);
     await p.waitForTimeout(900);

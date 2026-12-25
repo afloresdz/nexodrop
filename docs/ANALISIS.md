@@ -86,7 +86,7 @@ macOS e iOS tienen un permiso similar [C]. Hay que explicarlo en el primer arran
 | Un motor en Rust para todo: red, cifrado, archivos, portapapeles y cascos | Una sola implementación del protocolo y de la seguridad | Las APIs de cada sistema se escriben una a una |
 | Escritorio con Tauri 2: motor en Rust, interfaz web en la vista del sistema | Una interfaz idéntica en Mac y Windows; al cerrar la ventana se libera y queda solo el motor | La interfaz no es SwiftUI ni WinUI |
 | Móvil con interfaz nativa (SwiftUI y Compose) sobre el mismo motor | En el móvil la app *es* Compartir, widgets, ajustes rápidos y notificaciones: Swift y Kotlin hacen falta igualmente | Dos interfaces más |
-| Sin cuentas ni servidores | Privacidad, coste cero y cero dependencia | Solo funciona en la misma red. Un relé cifrado puede venir después |
+| Sin cuentas ni servidores | Privacidad, coste cero y cero dependencia | Fuera de casa hace falta Tailscale u otra VPN. Un relé cifrado puede venir después |
 
 ## Plan
 
@@ -97,7 +97,7 @@ macOS e iOS tienen un permiso similar [C]. Hay que explicarlo en el primer arran
    de batería y las capas de cada fabricante, que a veces cierran las apps en segundo plano.
 3. **iPhone.** Extensión de Compartir, control del Centro de Control, atajos, Wi-Fi Aware.
 4. **Quick Share en el escritorio.** Recibir desde cualquier Android sin instalar nada.
-5. **Más allá de la red local.** Relé cifrado, notificaciones del móvil en el ordenador.
+5. **Más allá de la red local.** Con Tailscale u otra VPN ya funciona. Falta un relé cifrado para quien no tenga, y las notificaciones del móvil en el ordenador.
 
 Para distribuir hará falta una cuenta de Apple Developer (firma y notarización) y un certificado de firma en Windows; sin
 ellos ambos sistemas mostrarán avisos de seguridad [C].

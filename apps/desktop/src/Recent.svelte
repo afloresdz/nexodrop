@@ -61,7 +61,7 @@
     <ul {@attach wheel}>
       {#each items as item (item.key)}
         <li animate:flip={{ duration: ms, easing: cubicOut }} in:fly={{ y: 14, duration: ms }}
-          style="--c:{skin(item.clip?.origin ?? item.file!.device).color}">
+          class={{ wide: item.file && live(item.file) }} style="--c:{skin(item.clip?.origin ?? item.file!.device).color}">
           {#if item.clip}<ClipCard clip={item.clip} from={who(item.clip.origin)} here={item.clip.origin === s.me.id} when={ago(item.clip.at, now)} {run} />
           {:else}<FileCard t={item.file!} from={who(item.file!.device)} when={ago(item.file!.at, now)} {run} />{/if}
         </li>
@@ -86,7 +86,8 @@
   .clear:hover { color: var(--ink); }
   ul { list-style: none; margin: 0; padding: 12px 28px 28px; display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; scroll-padding: 28px; }
   ul::-webkit-scrollbar { display: none; }
-  li { flex: none; width: clamp(214px, 22.6vw, 262px); height: 168px; }
+  li { flex: none; width: clamp(214px, 22.6vw, 262px); height: 168px; transition: width .45s var(--out); }
+  .wide { width: clamp(300px, 34vw, 384px); }
   .none { display: flex; align-items: flex-start; gap: 16px; height: 170px; padding: 6px 28px 0; color: var(--soft); font-size: 15px; }
   .none p { max-width: 46ch; }
   .none .btn { color: var(--ink); }
@@ -94,6 +95,7 @@
     header { padding: 0 18px; }
     ul { padding: 12px 18px 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 12px; overflow: visible; }
     li { width: auto; height: 172px; }
+    .wide { grid-column: 1 / -1; width: auto; }
     .none { padding: 6px 18px 0; height: 110px; }
   }
   @media (pointer: coarse) { .tabs button { min-height: 36px; } .clear { padding: 12px 0; } }

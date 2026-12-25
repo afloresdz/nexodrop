@@ -1,7 +1,7 @@
 <script lang="ts">
   import { slide } from "svelte/transition";
   import { bridge } from "./lib/bridge";
-  import { platformName } from "./lib/format";
+  import { platformName, viaName } from "./lib/format";
   import { devices, drawing, fit } from "./lib/art";
   import type { Device, Prefs } from "./lib/types";
   import Icon from "./Icon.svelte";
@@ -16,7 +16,7 @@
   let url = $state("");
   let linking = $state(false);
   const set = (p: Partial<Prefs>) => run(bridge.setPrefs(d.id, { ...d.prefs, ...p }));
-  const sub = $derived([platformName[d.platform], !d.online ? "desconectado" : d.battery != null ? `${d.battery} % de batería` : ""].filter(Boolean).join(", "));
+  const sub = $derived([platformName[d.platform], !d.online ? "desconectado" : d.via ? viaName[d.via].replace("Por", "por") : "", d.online && d.battery != null ? `${d.battery} % de batería` : ""].filter(Boolean).join(", "));
 
   const look = $derived(d.trusted ? {
     id: d.id, shelves: devices, value: drawing(d), custom: d.customLook, note: "Solo cambia cómo lo ves en este equipo.",
@@ -53,6 +53,7 @@
       <Switch label="Aceptar sus archivos" note="Sin preguntar cada vez" on={d.prefs.autoAccept} set={(autoAccept) => set({ autoAccept })} />
       <Switch label="Turnarse los cascos" note="Nunca durante una llamada" on={d.prefs.headsets} set={(headsets) => set({ headsets })} />
     </div>
+    {#if d.online && d.via}<p class="soft note">No está en tu red local. Mientras tanto no se turnan los cascos, y las imágenes de más de 1 MB no se copian solas.</p>{/if}
     {#if !d.family}
       <button class="group join" disabled={!d.online} onclick={() => { void run(bridge.pair(d.id)); close(); }}>
         <span><strong>Es uno de mis equipos</strong><span class="soft">Quedará emparejado con todos. Se confirma en los dos.</span></span>

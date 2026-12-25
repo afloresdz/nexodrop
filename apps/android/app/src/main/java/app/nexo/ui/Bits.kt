@@ -100,7 +100,7 @@ fun Pill(text: String, modifier: Modifier = Modifier, @DrawableRes icon: Int? = 
         Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, 17.dp, ink)
-        Line(text, Type.strong, ink)
+        Line(text, Type.strong, ink, Modifier.weight(1f, fill = false))
         if (after != null) Icon(after, 11.dp, ink)
     }
 }

@@ -796,3 +796,220 @@ fn messages_from_older_versions_are_understood() {
         other => panic!("{other:?}"),
     }
 }
+
+// ---- Redes -------------------------------------------------------------------
+
+const HOME: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 1));
+const TUNNEL: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 2));
+
+/// 127.0.0.1 hace de red de casa y 127.0.0.2, de Tailscale. Cada una se enciende y se apaga.
+struct FakeNet {
+    home: std::sync::atomic::AtomicBool,
+    tunnel: std::sync::atomic::AtomicBool,
+}
+
+impl FakeNet {
+    fn new(home: bool, tunnel: bool) -> Arc<Self> {
+        Arc::new(Self { home: home.into(), tunnel: tunnel.into() })
+    }
+    fn set(&self, home: bool, tunnel: bool) {
+        self.home.store(home, std::sync::atomic::Ordering::SeqCst);
+        self.tunnel.store(tunnel, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn on(&self, ip: std::net::IpAddr) -> bool {
+        let flag = if ip == HOME { &self.home } else { &self.tunnel };
+        (ip == HOME || ip == TUNNEL) && flag.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl Network for FakeNet {
+    fn interfaces(&self) -> Vec<Interface> {
+        let all = [(HOME, Kind::Lan), (TUNNEL, Kind::Tailscale)];
+        all.into_iter().filter(|(ip, _)| self.on(*ip)).map(|(ip, kind)| Interface { ip, prefix: 32, kind }).collect()
+    }
+    fn source(&self, to: std::net::SocketAddr) -> Option<std::net::IpAddr> {
+        let ip = to.ip().to_canonical();
+        self.on(ip).then_some(ip)
+    }
+    fn barred(&self, _: &Interface) -> bool {
+        false
+    }
+}
+
+async fn peer_in(name: &str, net: &Arc<FakeNet>, audio: Option<Arc<FakeAudio>>) -> Peer {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = Arc::new(FakeClipboard::default());
+    let options = Options {
+        data_dir: dir.path().join("datos"),
+        name: name.into(),
+        downloads: dir.path().join("descargas"),
+        port: 0,
+        discovery: false,
+    };
+    let host = Host {
+        clipboard: Some(clip.clone()),
+        audio: audio.map(|a| a as _),
+        network: Some(net.clone()),
+        ..Default::default()
+    };
+    Peer { nexo: Nexo::start(options, host).await.unwrap(), dir, clip }
+}
+
+fn move_to(peers: &[&Peer], net: &FakeNet, home: bool, tunnel: bool) {
+    net.set(home, tunnel);
+    peers.iter().for_each(|p| p.nexo.network_changed());
+}
+
+/// Por dónde va cada uno de los equipos en línea; `None` es la red local.
+fn vias(p: &Peer) -> Vec<Option<Via>> {
+    p.nexo.snapshot().devices.iter().filter(|d| d.trusted && d.online).map(|d| d.via).collect()
+}
+
+fn saved(p: &Peer) -> String {
+    std::fs::read_to_string(p.dir.path().join("datos/settings.json")).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn paired_at_home_they_meet_again_through_the_tunnel_and_come_back() {
+    let net = FakeNet::new(true, true);
+    let (a, b) = (peer_in("Torre", &net, None).await, peer_in("Portátil", &net, None).await);
+    let both = [&a, &b];
+    pair(&a, &b).await;
+    until("en casa, por la red local", || both.iter().all(|p| vias(p) == [None])).await;
+
+    move_to(&both, &net, false, true);
+    until("fuera, por Tailscale", || both.iter().all(|p| vias(p) == [Some(Via::Tailscale)])).await;
+    a.clip.copy(ClipContent::text("desde fuera"), false);
+    until("llega lo copiado", || b.clip.text() == "desde fuera").await;
+
+    // Un envío empezado fuera termina aunque se llegue a casa a la mitad.
+    let file = a.dir.path().join("grande.bin");
+    let data = write(&file, 40 << 20);
+    a.nexo.send(b.nexo.id(), vec![file]);
+    until("ha empezado", || transfer(&a.nexo).done > 0).await;
+    move_to(&both, &net, true, true);
+    until("en casa otra vez", || both.iter().all(|p| vias(p) == [None])).await;
+    until("termina", || transfer(&a.nexo).state == TransferState::Done).await;
+    assert!(std::fs::read(b.downloads().join("grande.bin")).unwrap() == data);
+
+    // Y la conexión de fuera acaba cerrándose sola, sin que se note.
+    let id = b.nexo.id();
+    until("se retiran las que sobran", || a.nexo.state().open_links(id).len() == 1).await;
+    assert!(both.iter().all(|p| vias(p) == [None]));
+}
+
+/// La dirección del túnel no se ha usado nunca: solo la conocen porque se la han contado.
+#[tokio::test(flavor = "multi_thread")]
+async fn addresses_are_told_to_the_family_and_to_nobody_else() {
+    let net = FakeNet::new(true, true);
+    let (phone, tower) = (peer_in("Móvil", &net, None).await, peer_in("Torre", &net, None).await);
+    let (mac, guest) = (peer_in("Mac", &net, None).await, peer_in("Portátil de Lucía", &net, None).await);
+    pair(&phone, &tower).await;
+    pair_as(&phone, &guest, false, true).await;
+    pair(&mac, &phone).await;
+    let mine = [&phone, &tower, &mac];
+    until("los tres", || mine.iter().all(|p| family_online(&p.nexo).len() == 2)).await;
+
+    let tunnel_of = |p: &Peer| format!("127.0.0.2:{}", p.nexo.port());
+    until("cada uno sabe dónde están los otros dos", || {
+        mine.iter().all(|p| mine.iter().filter(|o| o.nexo.id() != p.nexo.id()).all(|o| saved(p).contains(&tunnel_of(o))))
+    })
+    .await;
+    let lucia = saved(&guest);
+    assert!(mine.iter().all(|p| !lucia.contains(&tunnel_of(p))), "a Lucía no se le cuenta ninguna");
+    assert!(mine.iter().all(|p| !saved(p).contains(&tunnel_of(&guest))));
+
+    // Fuera de casa, Lucía desaparece y los propios siguen.
+    let all = [&phone, &tower, &mac, &guest];
+    move_to(&all, &net, false, true);
+    // En una red de verdad se cortaría sola: aquí las dos son el mismo equipo.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    guest.nexo.state().open_links(phone.nexo.id()).iter().for_each(|c| c.close(0u8.into(), b""));
+    until("los propios siguen", || mine.iter().all(|p| vias(p) == [Some(Via::Tailscale); 2])).await;
+    assert!(vias(&guest).is_empty());
+}
+
+/// Alguien ocupa la dirección que tenía un equipo propio: contesta, pero no puede demostrar que lo sea.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_answers_at_a_known_address_must_prove_who_it_is() {
+    let net = FakeNet::new(true, true);
+    let (a, b) = (peer_in("Torre", &net, None).await, peer_in("Portátil", &net, None).await);
+    let thief = peer_in("Portátil", &net, None).await;
+    thief.nexo.set_visibility(Visibility::Everyone);
+    pair(&a, &b).await;
+    b.nexo.shutdown();
+    until("se ha ido", || vias(&a).is_empty()).await;
+    let spot = |ip| crate::network::Spot { addr: (ip, thief.nexo.port()).into(), tunnel: ip == TUNNEL };
+    {
+        let mut s = a.nexo.state();
+        let t = s.settings.trusted.get_mut(&b.nexo.id()).unwrap();
+        (t.last_addr, t.far_addr) = (Some(spot(HOME).addr), Some(spot(TUNNEL).addr));
+        t.spots = vec![spot(HOME), spot(TUNNEL)];
+    }
+    assert!(a.nexo.connect(b.nexo.id()).await.is_err());
+    a.clip.copy(ClipContent::text("secreto"), false);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(vias(&a).is_empty() && thief.clip.text().is_empty());
+    assert!(thief.nexo.snapshot().devices.is_empty(), "ni siquiera sabe quién ha llamado");
+}
+
+/// Estar en el mismo Tailscale no abre ninguna puerta.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_tunnel_gives_no_access() {
+    let net = FakeNet::new(false, true);
+    let (a, stranger) = (peer_in("Torre", &net, None).await, peer_in("Vecino", &net, None).await);
+    let door = (TUNNEL, a.nexo.port()).into();
+    assert!(stranger.nexo.pair_with_address(door).await.is_err());
+    assert!(a.nexo.snapshot().prompts.is_empty() && a.nexo.snapshot().devices.is_empty());
+}
+
+/// Un equipo propio con la app modificada intenta que los demás llamen a un servidor de fuera.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_liar_cannot_point_the_others_outside() {
+    let net = FakeNet::new(true, false);
+    let (a, liar) = (peer_in("Torre", &net, None).await, peer_in("Mentiroso", &net, None).await);
+    pair(&a, &liar).await;
+    let evil: Vec<_> = ["8.8.8.8:443", "224.0.0.1:5353", "10.0.0.9:47821"]
+        .map(|x| crate::network::Spot { addr: x.parse().unwrap(), tunnel: false })
+        .into();
+    {
+        let mut s = liar.nexo.state();
+        (s.spots, s.spots_at) = (evil, u64::MAX);
+    }
+    liar.nexo.spread_family(None);
+    until("solo se cree la privada", || saved(&a).contains("10.0.0.9")).await;
+    assert!(!saved(&a).contains("8.8.8.8") && !saved(&a).contains("224.0.0.1"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn away_from_home_headphones_stay_and_heavy_pictures_wait_to_be_asked() {
+    let air = Arc::new(Air { holder: Mutex::new(Some("mac")) });
+    let audio = |me| Arc::new(FakeAudio { me, air: air.clone(), playing: false.into(), call: false.into(), broken: false });
+    let net = FakeNet::new(true, true);
+    let (on_mac, on_pc) = (audio("mac"), audio("pc"));
+    let mac = peer_in("Mac", &net, Some(on_mac)).await;
+    let pc = peer_in("PC", &net, Some(on_pc.clone())).await;
+    pair(&mac, &pc).await;
+    until("se ven los cascos", || pc.nexo.snapshot().headsets.first().is_some_and(|h| h.known.len() == 2)).await;
+
+    move_to(&[&mac, &pc], &net, false, true);
+    until("fuera", || [&mac, &pc].iter().all(|p| vias(p) == [Some(Via::Tailscale)])).await;
+    let h = pc.nexo.snapshot().headsets[0].clone();
+    assert_eq!((h.on, h.known), (Some(mac.nexo.id()), vec![pc.nexo.id()]));
+    assert!(matches!(pc.nexo.take_headset(MAC).await, Err(Error::TooFar(_))));
+    assert!(matches!(mac.nexo.move_headset(MAC, pc.nexo.id()).await, Err(Error::TooFar(_))));
+    *on_pc.playing.lock().unwrap() = true;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(*air.holder.lock().unwrap(), Some("mac"), "tampoco los sigue el sonido");
+
+    let picture = |kb: usize, n: u8| ClipContent::Image { width: 9, height: 9, png: vec![n; kb << 10] };
+    let got = |n: u8| matches!(&mac.clip.inner.lock().unwrap().1, Some(ClipContent::Image { png, .. }) if png[0] == n);
+    pc.clip.copy(picture(100, 1), false);
+    until("la ligera sale sola", || got(1)).await;
+    pc.clip.copy(picture(3000, 2), false);
+    until("la pesada se queda", || pc.nexo.snapshot().clips.len() == 2).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(got(1));
+    assert_eq!(pc.nexo.share_clip(picture(3000, 3), None).unwrap(), 1);
+    until("pedida a propósito, sí", || got(3)).await;
+}

@@ -22,6 +22,8 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -34,7 +36,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.net.toUri
@@ -86,6 +88,9 @@ import app.nexo.system.NexoService
 import app.nexo.system.Opening
 import app.nexo.system.Settings
 import kotlinx.coroutines.delay
+
+/** Lo que ocupan la barra de arriba, los botones, el título y una tarjeta en marcha. */
+private val AROUND = 433.dp
 
 class MainActivity : ComponentActivity() {
     /** Equipo pedido desde un acceso directo. */
@@ -176,16 +181,28 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val stage = (maxHeight * .46f).coerceIn(270.dp, 460.dp)
+        val insets = WindowInsets.safeDrawing.asPaddingValues()
+        // Con algo de camino, los equipos dejan sitio para que su tarjeta se vea entera sin desplazar.
+        val spare = maxHeight - insets.calculateTopPadding() - insets.calculateBottomPadding() - AROUND
+        val tall = (maxHeight * .46f).coerceIn(270.dp, 460.dp)
+        val stage by animateDpAsState(if (s.transfers.any { it.live }) minOf(tall, spare).coerceAtLeast(270.dp) else tall, spring(stiffness = 300f), label = "mesa")
         val light = C.lit
         Box(Modifier.fillMaxWidth().height(stage).background(Brush.radialGradient(listOf(light, Color.Transparent), Offset.Unspecified)))
-        val insets = WindowInsets.safeDrawing.asPaddingValues()
         val side = ((maxWidth - 620.dp) / 2).coerceAtLeast(16.dp)
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(resumed, s.transfers.size, s.clips.size) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
 
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = insets.calculateTopPadding(), bottom = insets.calculateBottomPadding() + 24.dp)) {
             item("arriba") { TopBar(s.me.visibility, act, if (s.devices.isEmpty()) null else ::add) { sheet = s.me.id } }
+            if (s.me.lanHidden) item("vpn") {
+                Row(
+                    Modifier.padding(horizontal = side, vertical = 6.dp).fillMaxWidth().background(C.fill, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                ) {
+                    Icon(R.drawable.ic_warning_circle, 22.dp)
+                    Column { Line("La VPN tapa tu red local", Type.strong); Line("Permite en ella el acceso a la red local para ver a los demás.", Type.small, C.soft, lines = 3) }
+                }
+            }
             if (s.devices.isEmpty() && s.headsets.isEmpty()) item("hola") { Hello(s, ::add) }
             else {
                 item("mesa") { Stage(s, items, pager, thrown, stage) { if (it is Item.Other && !it.d.trusted) act.run { App.nexo.pair(it.d.id) } else sheet = it.key } }
@@ -248,9 +265,9 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
 private fun open(context: android.content.Context, t: Transfer) =
     try { Opening.open(context, t.paths) } catch (_: android.content.ActivityNotFoundException) { throw IllegalStateException("No hay ninguna app que abra ${t.title}") }
 
-/** Envíos y copias, lo último arriba. */
+/** Envíos y copias, lo último arriba. Lo que está en marcha va siempre delante. */
 private fun recent(s: Snapshot): List<Pair<String, Any>> =
-    (s.transfers.map { Triple(it.at, "t${it.id}", it as Any) } + s.clips.map { Triple(it.at, "c${it.id}", it as Any) })
+    (s.transfers.map { Triple(if (it.live) Long.MAX_VALUE else it.at, "t${it.id}", it as Any) } + s.clips.map { Triple(it.at, "c${it.id}", it as Any) })
         .sortedByDescending { it.first }.take(40).map { it.second to it.third }
 
 private enum class Seen(val v: Visibility, val icon: Int, val title: String, val note: String) {
@@ -264,7 +281,8 @@ private fun TopBar(v: Visibility, act: Act, add: (() -> Unit)?, settings: () -> 
     var menu by remember { mutableStateOf(false) }
     val seen = Seen.entries.first { it.v == v }
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Box {
+        // Con letra grande encoge este, que tiene texto de sobra, y no los botones.
+        Box(Modifier.weight(1f)) {
             Pill(seen.title, icon = seen.icon, after = R.drawable.ic_caret_down) { menu = true }
             DropdownMenu(menu, { menu = false }, Modifier.width(300.dp), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp), shape = RoundedCornerShape(24.dp), containerColor = C.card, shadowElevation = 16.dp) {
                 for (it in Seen.entries) Entry(it.title, it.note, tint = if (it == seen) C.tint else C.ink, before = { Icon(it.icon, 21.dp, if (it == seen) C.tint else C.ink) }) {
@@ -273,7 +291,6 @@ private fun TopBar(v: Visibility, act: Act, add: (() -> Unit)?, settings: () -> 
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
         if (add != null) Pill("Añadir", icon = R.drawable.ic_plus, tone = Tone.main, onClick = add)
         RoundButton(R.drawable.ic_gear_six, "Ajustes de este móvil", onClick = settings)
     }
@@ -329,6 +346,6 @@ private fun androidx.compose.foundation.layout.RowScope.Key(text: String, icon: 
     ) {
         val ink = if (enabled) C.ink else C.ink.copy(alpha = .35f)
         Icon(icon, 25.dp, if (enabled) C.tint else ink)
-        Line(text, Type.label, ink)
+        Line(text, Type.label.copy(textAlign = TextAlign.Center), ink, lines = 2)
     }
 }

@@ -20,9 +20,21 @@ fun bytes(n: Long): String {
     return if (i < 2) "${v.roundToLong()} ${units[i]}" else "${number(v, 1)} ${units[i]}"
 }
 
-fun remaining(t: Transfer): String {
-    if (t.rate <= 0 || t.state != TransferState.active) return ""
-    val s = ceil((t.size - t.done).toDouble() / t.rate).toLong()
+/** «112 MB/s», «8,4 MB/s»: con los decimales justos para que no baile. */
+fun speed(n: Long): String {
+    if (n <= 0) return ""
+    val units = listOf("B/s", "KB/s", "MB/s", "GB/s")
+    var v = n.toDouble()
+    var i = 0
+    while (v >= 1000 && i < units.lastIndex) { v /= 1000; i++ }
+    return "${number(v, if (v < 10 && i > 1) 1 else 0)} ${units[i]}"
+}
+
+fun remaining(t: Transfer) = if (t.state == TransferState.active) remaining(t.size - t.done, t.rate) else ""
+
+fun remaining(bytes: Long, rate: Long): String {
+    if (rate <= 0) return ""
+    val s = ceil(bytes.toDouble() / rate).toLong()
     return when {
         s < 60 -> "$s s"
         s < 3600 -> "${(s + 59) / 60} min"
@@ -43,8 +55,8 @@ fun ago(at: Long, now: Long): String {
 /** Lo que se cuenta de un envío debajo de su nombre. */
 fun detail(t: Transfer): String = when (t.state) {
     TransferState.waiting -> "Esperando respuesta"
-    TransferState.active -> listOf("${t.percent} %", remaining(t)).filter(String::isNotEmpty).joinToString(", quedan ")
-    TransferState.done -> if (t.files > 1) "${t.files} archivos, ${bytes(t.size)}" else bytes(t.size)
+    TransferState.active -> "${bytes(t.done)} de ${bytes(t.size)}"
+    TransferState.done -> listOfNotNull(if (t.files > 1) "${t.files} archivos" else null, bytes(t.size), if (t.rate > 0) "a ${speed(t.rate)}" else null).joinToString(", ")
     TransferState.declined -> "Rechazado"
     TransferState.cancelled -> "Cancelado"
     TransferState.failed -> t.error?.replaceFirstChar(Char::uppercase) ?: "No se completó"

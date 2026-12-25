@@ -29,7 +29,9 @@ para actuar. La app de Android implementa ese `Host` en Kotlin y reutiliza todo 
    El estado de cada equipo (nombre, batería, cascos) va numerado: como los streams pueden adelantarse, se descarta el
    que llegue tarde.
 6. **Archivos.** Oferta → aceptación con los bytes que ya se tienen → hasta cuatro archivos en paralelo → BLAKE3 de cada
-   uno. Se escriben en `.nexo-partial` y solo aparecen con su nombre cuando están completos y verificados.
+   uno. Se escriben en `.nexo-partial` y solo aparecen con su nombre cuando están completos y verificados. El motor parte cada
+   envío en sesenta tramos y guarda a qué velocidad fue cada uno: es lo que dibuja el gráfico. Lo que ya estaba de un intento
+   anterior no cuenta como velocidad.
 7. **Portapapeles.** Reloj de Lamport que arranca en la hora del equipo. Solo desempata copias hechas con menos de cinco
    segundos de diferencia: fuera de eso vale la última en llegar, aunque un equipo tenga mal la hora. Tras escribir se relee
    lo escrito para no reenviarlo.
@@ -51,6 +53,30 @@ deja de tener acceso en todos. En la app se llama «mis equipos». Está en `cra
 - **El equipo de otra persona** se empareja solo con el que tiene delante. Puede enviarle archivos, preguntando; lo demás empieza
   apagado.
 - Una app anterior a esto empareja de dos en dos, como antes.
+
+## Redes
+
+Tres casos: la red local, un túnel (Tailscale u otra VPN) y nada. Qué es cada cosa se decide en `network.rs`; a quién llamar y con
+qué conexión quedarse, en `links.rs`.
+
+- **La red local va primero.** Se llama a la vez por todos los caminos, pero a la local se le dan 400 ms de ventaja. Si se va por un
+  túnel se sigue buscando la local, y al encontrarla se pasa a ella sin cortar lo que esté en marcha.
+- **Cada equipo cuenta a su familia en qué direcciones está**, las de la red local y las del túnel, y las vuelve a contar cuando
+  cambian. Por eso se encuentran fuera de casa sin escribir nada. A los equipos de otra persona no se les cuentan.
+- **Solo direcciones privadas**, al contarlas y otra vez al recibirlas, y ocho como mucho: nadie puede hacer que tus equipos llamen a
+  un servidor de fuera. Una dirección recibida solo sirve para intentar la conexión; el otro tiene que demostrar con su clave quién
+  es, como siempre. Compartir Tailscale o VPN no da ningún permiso.
+- **No se llama por la red equivocada.** La dirección de un túnel solo se prueba si el túnel está abierto, y las de casa no se
+  prueban con los datos del móvil.
+- **Fuera de la red local** no se turnan los cascos, y las imágenes copiadas de más de 1 MB no salen solas. Lo que la persona envía a
+  propósito va siempre.
+- **Varias subredes en casa** (192.168.4.x, 192.168.45.x…): si los routers se conocen, funciona igual que en una. mDNS no pasa de un
+  router a otro, así que el primer emparejado se hace por dirección; los demás equipos se enteran por la familia. Con routers en
+  cascada solo se puede llamar hacia arriba, y dos equipos que cuelgan de routers distintos no se alcanzan sin un túnel.
+- **Una VPN que tapa la red local** se detecta mirando por dónde saldría el tráfico, y la app lo avisa.
+
+En Android, el servicio avisa al motor cuando cambia la red o se enciende la pantalla. Los demás sistemas miran las interfaces cada
+pocos segundos.
 
 ## Qué puede hacer cada cual
 
@@ -173,4 +199,6 @@ píxeles y de `tray-windows.svg` a 32, con `-p`.
 - Las altas de la familia no van firmadas por quien las hace. Un equipo robado con la app modificada podría colar a otro mientras
   alguno de los tuyos siga sin saber que lo has quitado. Se vería en la lista, con un aviso.
 - Si un equipo se desvincula sin nadie más conectado, los demás lo ven como desconectado hasta que se quite también allí.
+- Tailscale se ha probado con un túnel simulado que usa sus direcciones, no con su app.
+- Fuera de casa sin túnel no hay conexión: haría falta un relé.
 - Nadie externo ha auditado la seguridad.

@@ -84,6 +84,8 @@ enum Order {
     ShareText { text: String, to: Option<DeviceId> },
     CopyAgain { clip: u64 },
     ClearClips,
+    /// El móvil ha cambiado de red o se ha encendido la pantalla.
+    NetworkChanged,
 }
 
 pub struct Engine {
@@ -108,6 +110,7 @@ impl Engine {
             clipboard: Some(Arc::new(WriteOnly(phone.clone()))),
             audio: Some(Arc::new(Audio(phone.clone()))),
             battery: Some(Arc::new(move || battery.battery())),
+            network: None,
         };
         let options = Options {
             data_dir: config.data_dir,
@@ -173,6 +176,7 @@ impl Engine {
             }
             Order::CopyAgain { clip } => n.copy_again(clip),
             Order::ClearClips => n.clear_clips(),
+            Order::NetworkChanged => n.network_changed(),
         }
         Ok(Value::Null)
     }

@@ -6,6 +6,7 @@ use crate::{
     error::Result,
     family::Family,
     identity::{DeviceId, write_private},
+    network::Spot,
     protocol::{Form, Platform},
 };
 
@@ -48,8 +49,13 @@ pub(crate) struct Trusted {
     pub look: String,
     pub custom_look: Option<String>,
     pub prefs: DevicePrefs,
-    /// Última dirección que funcionó: permite reconectar en redes que bloquean mDNS.
+    /// Última dirección que funcionó en la red local: permite reconectar en redes que bloquean mDNS.
     pub last_addr: Option<SocketAddr>,
+    /// Última que funcionó por un túnel o por internet.
+    pub far_addr: Option<SocketAddr>,
+    /// Las que ha contado, si es de la misma persona. El instante es de su reloj: solo ordena sus propios mensajes.
+    pub spots: Vec<Spot>,
+    pub spots_at: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

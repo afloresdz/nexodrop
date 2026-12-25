@@ -35,7 +35,12 @@ data class Me(
     val port: Int = 0,
     /** Tiene otros equipos de la misma persona. */
     val family: Boolean = false,
+    /** Una VPN de este móvil no deja pasar la red local. */
+    val lanHidden: Boolean = false,
 ) : Drawn { override val key get() = id }
+
+/** Por dónde va una conexión que no es la red local. */
+enum class Via(val label: String) { tailscale("Por Tailscale"), vpn("Por VPN"), internet("Por internet") }
 
 @Immutable @Serializable
 data class Prefs(val clipboard: Boolean = true, val autoAccept: Boolean = true, val headsets: Boolean = true)
@@ -47,6 +52,8 @@ data class Device(
     val trusted: Boolean = false, val online: Boolean = false, val prefs: Prefs = Prefs(),
     /** De la misma persona: se empareja y se quita en todos a la vez. */
     val family: Boolean = false,
+    /** Por dónde va la conexión, si no es por la red local. */
+    val via: Via? = null,
 ) : Drawn { override val key get() = id }
 
 @Immutable @Serializable
@@ -60,8 +67,12 @@ enum class TransferState { waiting, active, done, declined, cancelled, failed }
 @Immutable @Serializable
 data class Transfer(
     val id: Long, val at: Long, val device: String, val deviceName: String, val outgoing: Boolean, val title: String,
-    val files: Int, val size: Long, val done: Long = 0, val rate: Long = 0, val state: TransferState,
-    val error: String? = null, val paths: List<String> = emptyList(),
+    val files: Int, val size: Long, val done: Long = 0,
+    /** Bytes por segundo: los de ahora o, al terminar, la media. */
+    val rate: Long = 0,
+    /** La velocidad en cada sesentavo que ya ha pasado, si está en marcha. */
+    val speeds: List<Long> = emptyList(),
+    val state: TransferState, val error: String? = null, val paths: List<String> = emptyList(),
 ) {
     val live get() = state == TransferState.waiting || state == TransferState.active
     val percent get() = if (size > 0) (done * 100 / size).toInt() else 0

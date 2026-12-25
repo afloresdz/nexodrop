@@ -33,6 +33,8 @@ use crate::{
 
 const CHUNK: usize = 512 << 10;
 const PARALLEL: usize = 4;
+/// En cuántos tramos se parte un envío para dibujar su velocidad.
+const STRETCHES: usize = 60;
 const CANCELLED: VarInt = VarInt::from_u32(7);
 
 pub(crate) struct Transfer {
@@ -44,14 +46,49 @@ pub(crate) struct Transfer {
     files: usize,
     size: u64,
     done: Arc<AtomicU64>,
+    /// Velocidad de ahora mismo y, al terminar, la media.
     rate: u64,
+    trace: Trace,
+    /// Lo que el receptor ya tenía de un intento anterior: no ha viajado ahora.
+    resumed: u64,
+    since: Option<Instant>,
     pub state: TransferState,
     error: Option<String>,
     pub cancel: CancellationToken,
     paths: Vec<PathBuf>,
 }
 
+/// Velocidad en cada tramo del envío: la suma ponderada por el tiempo y ese tiempo.
+#[derive(Default)]
+struct Trace(Vec<(f64, f64)>);
+
+impl Trace {
+    /// `at` es la parte del envío que ya ha pasado, de 0 a 1.
+    fn add(&mut self, at: f64, rate: f64, secs: f64) {
+        let len = ((at * STRETCHES as f64) as usize + 1).min(STRETCHES);
+        if len <= self.0.len() {
+            let last = self.0.last_mut().expect("tiene al menos `len`");
+            *last = (last.0 + rate * secs, last.1 + secs);
+        } else {
+            // Los tramos que han pasado entre dos medidas iban todos a esta velocidad.
+            let share = secs / (len - self.0.len()) as f64;
+            self.0.resize(len, (rate * share, share));
+        }
+    }
+
+    fn view(&self) -> Vec<u64> {
+        self.0.iter().map(|(sum, secs)| if *secs > 0.0 { (sum / secs) as u64 } else { 0 }).collect()
+    }
+}
+
 impl Transfer {
+    fn begin(&mut self, resumed: u64) {
+        (self.state, self.resumed, self.since) = (TransferState::Active, resumed, Some(Instant::now()));
+        // Esos tramos quedan a cero: están hechos, pero no hay velocidad que contar.
+        let skipped = (resumed * STRETCHES as u64).checked_div(self.size).unwrap_or(0);
+        self.trace.0.resize(skipped as usize, (0.0, 0.0));
+    }
+
     pub fn view(&self, s: &State) -> TransferView {
         TransferView {
             id: self.id,
@@ -64,6 +101,8 @@ impl Transfer {
             size: self.size,
             done: self.done.load(Relaxed).min(self.size),
             rate: self.rate,
+            // Solo mientras se dibuja: el estado se manda entero varias veces por segundo.
+            speeds: if self.state == TransferState::Active { self.trace.view() } else { Vec::new() },
             state: self.state,
             error: self.error.clone(),
             paths: self.paths.clone(),
@@ -157,7 +196,7 @@ impl Nexo {
             OfferReply::Failed(e) => return Err(Error::Remote(e)),
             _ => return Err(Error::Declined),
         };
-        self.update(id, |t| t.state = TransferState::Active);
+        self.update(id, |t| t.begin(offsets.iter().sum()));
         self.start_meter();
 
         let slots = Arc::new(Semaphore::new(PARALLEL));
@@ -246,7 +285,7 @@ impl Nexo {
             let (results, mut finished) = mpsc::unbounded_channel();
             let incoming = Incoming { files: plans, done: done.clone(), cancel: cancel.clone(), results };
             self.state().incoming.insert((from, id), Arc::new(incoming));
-            self.update(id, |t| t.state = TransferState::Active);
+            self.update(id, |t| t.begin(offsets.iter().sum()));
             self.start_meter();
             send_msg(&mut send, &OfferReply::Accept { offsets }).await?;
 
@@ -333,7 +372,8 @@ impl Nexo {
             s.transfers.remove(i);
         }
         s.transfers.push(Transfer {
-            id, at: now_ms(), peer, outgoing, title, files, size, done: done.clone(), rate: 0, state, error: None,
+            id, at: now_ms(), peer, outgoing, title, files, size, done: done.clone(), rate: 0, trace: Trace::default(), resumed: 0,
+            since: None, state, error: None,
             cancel: cancel.clone(), paths: Vec::new(),
         });
         drop(s);
@@ -350,7 +390,11 @@ impl Nexo {
 
     fn finish(&self, id: u64, res: Result<Vec<PathBuf>>) {
         self.update(id, |t| {
-            t.rate = 0;
+            let secs = t.since.map_or(0.0, |s| s.elapsed().as_secs_f64());
+            // En menos de un segundo la media no dice nada de la red.
+            let mean = if secs >= 1.0 { t.size.saturating_sub(t.resumed) as f64 / secs } else { 0.0 };
+            t.rate = if res.is_ok() { mean as u64 } else { 0 };
+            t.trace = Trace::default();
             match res {
                 Ok(paths) => {
                     t.state = TransferState::Done;
@@ -384,10 +428,13 @@ impl Nexo {
                     let mut active = false;
                     for t in s.transfers.iter_mut().filter(|t| t.state == TransferState::Active) {
                         active = true;
-                        let done = t.done.load(Relaxed);
+                        let done = t.done.load(Relaxed).max(t.resumed);
                         let prev = last.insert(t.id, done).unwrap_or(done);
                         let now = done.saturating_sub(prev) as f64 / dt.max(0.001);
                         t.rate = if t.rate == 0 { now } else { t.rate as f64 * 0.8 + now * 0.2 } as u64;
+                        if t.size > 0 && t.rate > 0 {
+                            t.trace.add(done as f64 / t.size as f64, t.rate as f64, dt);
+                        }
                     }
                     active
                 };
@@ -541,4 +588,26 @@ fn top_level(paths: &[PathBuf], incoming: Option<&Incoming>) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use super::*;
+
+    #[test]
+    fn every_stretch_keeps_the_speed_it_went_at() {
+        let mut t = Trace::default();
+        // Dos medidas en el primer tramo, un salto de tres y una parada larga al final.
+        t.add(0.001, 100.0, 1.0);
+        t.add(0.002, 300.0, 1.0);
+        t.add(0.06, 50.0, 0.3);
+        t.add(0.06, 0.0, 0.9);
+        assert_eq!(t.view().len(), 4);
+        assert_eq!(t.view()[..3], [200, 50, 50]);
+        assert!(t.view()[3] < 10, "la parada se nota: {:?}", t.view());
+        t.add(1.0, 80.0, 1.0);
+        assert_eq!((t.view().len(), t.view()[59]), (STRETCHES, 80));
+        t.add(1.0, 80.0, 1.0);
+        assert_eq!(t.view().len(), STRETCHES);
+    }
 }

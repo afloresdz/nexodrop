@@ -9,12 +9,17 @@ export interface Me {
   clipboard: boolean; followAudio: boolean; downloads: string; port: number; hasAudio: boolean;
   /** Tiene otros equipos de la misma persona. */
   family: boolean;
+  /** Una VPN de este equipo no deja pasar la red local. */
+  lanHidden: boolean;
 }
+export type Via = "tailscale" | "vpn" | "internet";
 export interface Device {
   id: string; name: string; platform: Platform; form: Form; look: string; customLook: boolean;
   battery: number | null; charging: boolean; trusted: boolean; online: boolean; prefs: Prefs;
   /** De la misma persona: se empareja y se quita en todos a la vez. */
   family: boolean;
+  /** Por dónde va la conexión, si no es por la red local. */
+  via: Via | null;
 }
 export interface Headset {
   address: string; name: string; look: string; customLook: boolean; battery: number | null;
@@ -22,7 +27,11 @@ export interface Headset {
 }
 export interface Transfer {
   id: number; at: number; device: string; deviceName: string; outgoing: boolean; title: string;
-  files: number; size: number; done: number; rate: number;
+  files: number; size: number; done: number;
+  /** Bytes por segundo: los de ahora o, al terminar, la media. */
+  rate: number;
+  /** La velocidad en cada sesentavo que ya ha pasado, si está en marcha. */
+  speeds: number[];
   state: "waiting" | "active" | "done" | "declined" | "cancelled" | "failed";
   error: string | null; paths: string[];
 }

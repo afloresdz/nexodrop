@@ -20,10 +20,15 @@ use socket2::{Domain, Protocol, Socket, Type};
 use crate::{
     error::{Error, Result},
     identity::{DeviceId, Identity},
+    network::{Path, Via},
 };
 
 const ALPN: &[u8] = b"nexo/1";
 const DIAL_TIMEOUT: Duration = Duration::from_secs(4);
+/// Un túnel recién usado puede tener que buscar primero al otro extremo.
+const FAR_TIMEOUT: Duration = Duration::from_secs(8);
+/// Ventaja de la red local cuando también se puede ir por otro lado.
+const HEAD_START: Duration = Duration::from_millis(400);
 
 /// Comprueba la firma del handshake y, si se conoce, que la clave sea la esperada.
 #[derive(Debug)]
@@ -102,6 +107,8 @@ pub(crate) struct Transport {
     endpoint: Endpoint,
     identity: Arc<Identity>,
     provider: Arc<CryptoProvider>,
+    /// Para lo que entra por un túnel.
+    far: Arc<quinn::ServerConfig>,
 }
 
 impl Transport {
@@ -118,28 +125,36 @@ impl Transport {
         tls.alpn_protocols = vec![ALPN.into()];
         let crypto = QuicServerConfig::try_from(tls).map_err(|e| Error::Net(e.to_string()))?;
         let mut server = quinn::ServerConfig::with_crypto(Arc::new(crypto));
-        server.transport_config(Arc::new(transport_config()));
         server.max_incoming(64);
+        let mut far = server.clone();
+        far.transport_config(Arc::new(transport_config(true)));
+        server.transport_config(Arc::new(transport_config(false)));
 
         let socket = dual_stack(port).or_else(|_| UdpSocket::bind(("0.0.0.0", port)))?;
         let endpoint = Endpoint::new(Default::default(), Some(server), socket, Arc::new(quinn::TokioRuntime))?;
-        Ok(Self { endpoint, identity, provider })
+        Ok(Self { endpoint, identity, provider, far: Arc::new(far) })
     }
 
     pub fn port(&self) -> u16 {
         self.endpoint.local_addr().map(|a| a.port()).unwrap_or_default()
     }
 
-    /// Prueba las direcciones conocidas en paralelo y se queda con la primera que responda.
-    pub async fn dial(&self, addrs: &[SocketAddr], expected: Option<DeviceId>) -> Result<Connection> {
+    /// Prueba los caminos en paralelo, con ventaja para la red local, y se queda con el primero que responda. Quien
+    /// conteste tiene que demostrar que es `expected`, esté donde esté.
+    pub async fn dial(&self, paths: &[Path], expected: Option<DeviceId>) -> Result<Connection> {
         let mut attempts = tokio::task::JoinSet::new();
-        for &addr in addrs {
-            let config = self.client_config(expected)?;
+        let lan = paths.iter().any(|p| p.via == Via::Lan);
+        for &Path { addr, via, .. } in paths {
+            let far = via != Via::Lan;
+            let config = self.client_config(expected, far)?;
             let endpoint = self.endpoint.clone();
             attempts.spawn(async move {
+                if far && lan {
+                    tokio::time::sleep(HEAD_START).await;
+                }
                 let addr = map_for(&endpoint, addr);
                 let connecting = endpoint.connect_with(config, addr, "nexo.local")?;
-                tokio::time::timeout(DIAL_TIMEOUT, connecting)
+                tokio::time::timeout(if far { FAR_TIMEOUT } else { DIAL_TIMEOUT }, connecting)
                     .await
                     .map_err(|_| Error::Timeout)?
                     .map_err(|e| {
@@ -163,11 +178,15 @@ impl Transport {
         self.endpoint.accept().await
     }
 
+    pub fn welcome(&self, incoming: quinn::Incoming, far: bool) -> Result<quinn::Connecting, quinn::ConnectionError> {
+        if far { incoming.accept_with(self.far.clone()) } else { incoming.accept() }
+    }
+
     pub fn close(&self) {
         self.endpoint.close(VarInt::from_u32(0), b"bye");
     }
 
-    fn client_config(&self, expected: Option<DeviceId>) -> Result<quinn::ClientConfig> {
+    fn client_config(&self, expected: Option<DeviceId>, far: bool) -> Result<quinn::ClientConfig> {
         let verifier = PeerVerifier { provider: self.provider.clone(), expected };
         let mut tls = rustls::ClientConfig::builder_with_provider(self.provider.clone())
             .with_protocol_versions(&[&rustls::version::TLS13])?
@@ -179,7 +198,7 @@ impl Transport {
         tls.resumption = rustls::client::Resumption::disabled();
         let crypto = QuicClientConfig::try_from(tls).map_err(|e| Error::Net(e.to_string()))?;
         let mut config = quinn::ClientConfig::new(Arc::new(crypto));
-        config.transport_config(Arc::new(transport_config()));
+        config.transport_config(Arc::new(transport_config(far)));
         Ok(config)
     }
 }
@@ -204,10 +223,13 @@ fn map_for(endpoint: &Endpoint, addr: SocketAddr) -> SocketAddr {
     }
 }
 
-fn transport_config() -> TransportConfig {
+/// `far`: por un túnel, que en un móvil suele ir con datos. Cada señal de vida despierta la radio, así que son pocas; a
+/// cambio, se tarda más en notar que el otro se ha ido.
+fn transport_config(far: bool) -> TransportConfig {
+    let (alive, idle) = if far { (30, 95) } else { (4, 12) };
     let mut t = TransportConfig::default();
-    t.keep_alive_interval(Some(Duration::from_secs(4)));
-    t.max_idle_timeout(Some(IdleTimeout::from(VarInt::from_u32(12_000))));
+    t.keep_alive_interval(Some(Duration::from_secs(alive)));
+    t.max_idle_timeout(Some(IdleTimeout::from(VarInt::from_u32(idle * 1000))));
     t.max_concurrent_bidi_streams(VarInt::from_u32(64));
     t.max_concurrent_uni_streams(VarInt::from_u32(16));
     // Ventanas holgadas: en LAN el límite debe ser la radio, no el control de flujo.

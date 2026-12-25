@@ -102,6 +102,9 @@ class Nexo(private val context: Context) {
         json.parseToJsonElement(Native.call(body.toString()))
     }
 
+    /** Ha cambiado la red o el móvil se ha despertado: el motor mira otra vez por dónde llegar a cada equipo. */
+    fun networkChanged() { scope.launch { if (running) runCatching { Native.call("""{"do":"networkChanged"}""") } } }
+
     suspend fun setName(name: String) = order("setName", "name" to name)
     suspend fun setVisibility(v: Visibility) = order("setVisibility", "visibility" to v.name)
     suspend fun setClipboard(on: Boolean) = order("setClipboard", "on" to on)

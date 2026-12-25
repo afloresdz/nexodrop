@@ -44,6 +44,7 @@ val C: Palette @Composable get() = LocalPalette.current
 object Type {
     val hero = TextStyle(fontSize = 29.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.7).sp)
     val title = TextStyle(fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.4).sp)
+    val figure = TextStyle(fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.2).sp, fontFeatureSettings = "tnum")
     val name = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.3).sp)
     val body = TextStyle(fontSize = 16.sp, lineHeight = 22.sp)
     val strong = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.1).sp)

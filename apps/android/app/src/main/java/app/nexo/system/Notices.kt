@@ -27,6 +27,7 @@ import app.nexo.ui.PickActivity
 import app.nexo.ui.bytes
 import app.nexo.ui.isImage
 import app.nexo.ui.remaining
+import app.nexo.ui.speed
 import java.io.File
 
 /** Los avisos del sistema: el estado fijo, el envío en curso, las preguntas y lo recibido. */
@@ -106,11 +107,14 @@ class Notices(private val context: Context) {
         val t = live.first()
         val size = live.sumOf { it.size }
         val percent = if (size > 0) (live.sumOf { it.done } * 100 / size).toInt() else 0
+        val rate = live.sumOf { it.rate }
         val waiting = live.all { it.state == TransferState.waiting }
         val what = if (live.size > 1) "${live.size} envíos" else t.title
         val b = base(TRANSFER_CHANNEL).setOnlyAlertOnce(true).setOngoing(true).setContentIntent(open())
             .setContentTitle(if (t.outgoing) "$what a ${t.deviceName}" else "$what de ${t.deviceName}")
-            .setContentText(if (waiting) "Esperando respuesta" else listOf("$percent %", remaining(t)).filter(String::isNotEmpty).joinToString(", quedan "))
+            .setContentText(if (waiting) "Esperando respuesta" else listOfNotNull(
+                "$percent %", speed(rate).ifEmpty { null }, remaining(size - live.sumOf { it.done }, rate).let { if (it.isEmpty()) null else "quedan $it" },
+            ).joinToString(", "))
             .setShortCriticalText("$percent %").setRequestPromotedOngoing(true)
             .setStyle(NotificationCompat.ProgressStyle().addProgressSegment(NotificationCompat.ProgressStyle.Segment(100).setColor(PROGRESS)).setProgress(percent).setProgressIndeterminate(waiting))
         if (live.size == 1) b.addAction(R.drawable.ic_x, "Cancelar", answer(AnswerReceiver.CANCEL, t.id))

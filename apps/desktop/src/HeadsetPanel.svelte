@@ -14,7 +14,7 @@
     id: h.address, shelves: headsets, value: cans(h), custom: h.customLook, note: "Solo cambia cómo los ves en este equipo.",
     pick: (look: string | null) => void run(bridge.setHeadsetLook(h.address, look)),
   });
-  const usable = (d: Me | Device) => h.known.includes(d.id) && (!("online" in d) || d.online);
+  const usable = (d: Me | Device) => h.known.includes(d.id) && (!("online" in d) || (d.online && !d.via));
 </script>
 
 <Panel title={h.name} sub={h.battery != null ? `${h.battery} % de batería` : ""} {close} {look}>
@@ -23,7 +23,7 @@
     {#each all as d (d.id)}
       <button disabled={h.moving || !usable(d)} aria-pressed={h.on === d.id} onclick={() => { if (h.on !== d.id) move(h, d.id); }}>
         <span class="pic"><Mini {d} size={26} /></span>
-        <span><strong class="cut">{d.name}</strong><span class="soft">{h.on === d.id ? "Suenan aquí" : !h.known.includes(d.id) ? "Sin emparejar por Bluetooth" : !usable(d) ? "Desconectado" : d.id === me ? "Este equipo" : "Escuchar aquí"}</span></span>
+        <span><strong class="cut">{d.name}</strong><span class="soft">{h.on === d.id ? "Suenan aquí" : !h.known.includes(d.id) ? "Sin emparejar por Bluetooth" : !usable(d) ? ("online" in d && d.online ? "En otra red" : "Desconectado") : d.id === me ? "Este equipo" : "Escuchar aquí"}</span></span>
         {#if h.on === d.id}<Icon name="check" size={16} />{/if}
       </button>
     {/each}

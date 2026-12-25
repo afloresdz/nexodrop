@@ -97,7 +97,7 @@ fun DeviceSheet(d: Device, act: Act, close: () -> Unit, folder: () -> Unit, link
         AnimatedContent(looks, label = "aspecto") { choosing ->
             if (choosing) return@AnimatedContent Looks(DEVICES, drawing(d), Skins.of(d.id), d.customLook, "Solo cambia cómo lo ves en este móvil.", { looks = false }) { act.run { App.nexo.setLook(d.id, it) } }
             Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                val sub = listOfNotNull(d.platform.label, if (!d.online) "desconectado" else d.battery?.let { "$it % de batería" }).joinToString(", ")
+                val sub = listOfNotNull(d.platform.label, if (!d.online) "desconectado" else d.via?.label?.replaceFirstChar(Char::lowercase), d.battery?.takeIf { d.online }?.let { "$it % de batería" }).joinToString(", ")
                 Portrait(drawing(d), sub, if (d.online) Skins.of(d.id) else null, d.name, if (d.trusted && !linking) ({ looks = true }) else null)
                 if (linking) Link(d, act, close)
                 else if (d.trusted) {
@@ -110,6 +110,7 @@ fun DeviceSheet(d: Device, act: Act, close: () -> Unit, folder: () -> Unit, link
                         Toggle("Aceptar sus archivos", "Sin preguntar cada vez", d.prefs.autoAccept) { set(d.prefs.copy(autoAccept = it)) }
                         Toggle("Turnarse los cascos", "Nunca durante una llamada", d.prefs.headsets) { set(d.prefs.copy(headsets = it)) }
                     }
+                    if (d.online && d.via != null) Note("No está en tu red local. Mientras tanto no se turnan los cascos, y las imágenes de más de 1 MB no se copian solas.")
                     if (!d.family) Group {
                         Entry("Es uno de mis equipos", "Quedará emparejado con todos. Se confirma en los dos.", enabled = d.online, after = { Icon(R.drawable.ic_caret_right, 13.dp, C.soft) }) {
                             act.run { App.nexo.pair(d.id) }; close()
@@ -157,7 +158,7 @@ fun HeadsetSheet(h: Headset, s: Snapshot, act: Act, close: () -> Unit) {
                 Portrait(cans(h), h.battery?.let { "$it % de batería" }.orEmpty(), null, h.name) { looks = true }
                 Group {
                     Place(s.me, s.me.name, h, "Este móvil", true) { act.move(h, s.me.id, s) }
-                    for (d in s.devices.filter { it.trusted }) Place(d, d.name, h, "Escuchar aquí", d.online) { act.move(h, d.id, s) }
+                    for (d in s.devices.filter { it.trusted }) Place(d, d.name, h, if (d.online && d.via != null) "En otra red" else "Escuchar aquí", d.online, d.via == null) { act.move(h, d.id, s) }
                 }
             }
         }
@@ -171,11 +172,11 @@ fun Act.move(h: Headset, to: String, s: Snapshot) = run {
 }
 
 @Composable
-private fun Place(d: Drawn, name: String, h: Headset, idle: String, online: Boolean, move: () -> Unit) {
+private fun Place(d: Drawn, name: String, h: Headset, idle: String, online: Boolean, near: Boolean = true, move: () -> Unit) {
     val here = h.on == d.key
     val note = when { here -> "Suenan aquí"; d.key !in h.known -> "Sin emparejar por Bluetooth"; !online -> "Desconectado"; else -> idle }
     Entry(
-        name, note, tint = if (here) C.tint else C.ink, enabled = here || (!h.moving && online && d.key in h.known),
+        name, note, tint = if (here) C.tint else C.ink, enabled = here || (!h.moving && online && near && d.key in h.known),
         before = { Box(Modifier.width(46.dp), Alignment.Center) { DeviceArt(d, 46.dp, 32.dp) } },
         after = { if (here) Icon(R.drawable.ic_check, 17.dp, C.tint) },
     ) { if (!here) move() }

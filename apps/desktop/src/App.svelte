@@ -156,7 +156,8 @@
             </div>
           {/if}
         </div>
-        {#if bridge.demo}<p class="demo">Demo con equipos simulados</p>{/if}
+        {#if s.me.lanHidden}<p class="hush"><Icon name="warning-circle" size={17} /><span>La VPN de este equipo tapa tu red local. <span class="soft">Permite en ella el acceso a la red local para ver a los demás.</span></span></p>
+        {:else if bridge.demo}<p class="demo">Demo con equipos simulados</p>{/if}
         <div class="right">
           <button class="btn main" onclick={() => (open = { kind: "pair" })}><Icon name="plus" size={14} />Añadir</button>
           <button class="btn round" aria-label="Ajustes de este equipo" onclick={() => (open = open?.kind === "settings" ? null : { kind: "settings" })}><Icon name="gear-six" size={19} /></button>
@@ -219,6 +220,8 @@
   .right { display: flex; gap: 8px; }
   .demo { position: absolute; left: 50%; translate: -50% 0; font-size: 14px; color: var(--soft); white-space: nowrap; pointer-events: none; }
   .end { display: none; }
+  .hush { flex: 0 1 auto; display: flex; align-items: center; gap: 9px; padding: 7px 16px 7px 12px; border-radius: 18px; background: var(--card); box-shadow: var(--lift); font-size: 14px; line-height: 1.3; }
+  .hush :global(svg), .hush :global(.icon) { flex: none; }
   .who { position: relative; }
   .menu { position: absolute; top: calc(100% + 8px); left: 0; width: 312px; padding: 6px; border-radius: 20px; background: var(--glass); -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--float); transform-origin: 20% 0; }
   .menu button { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border-radius: 14px; text-align: left; }
@@ -249,6 +252,8 @@
     .slot { scroll-snap-align: center; }
     .row { padding-inline: 24px; }
     header .demo { display: none; }
+    header { flex-wrap: wrap; }
+    .hush { order: 3; flex: 1 0 100%; margin-top: 2px; }
     .end { display: block; position: static; translate: none; text-align: center; padding: 0 0 26px; }
     .hello { width: 250px; margin-left: 20px; }
     .hello h1 { font-size: 25px; }

@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::{
     identity::DeviceId,
+    network::Via,
     protocol::{Form, Platform},
     store::{DevicePrefs, Visibility},
 };
@@ -42,6 +43,8 @@ pub struct Me {
     pub has_audio: bool,
     /// Tiene otros equipos de la misma persona.
     pub family: bool,
+    /// Una VPN de este equipo no deja pasar la red local, y por eso no se ve a los demás.
+    pub lan_hidden: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -60,6 +63,8 @@ pub struct Device {
     /// Es de la misma persona: se empareja y se quita en todos a la vez.
     pub family: bool,
     pub online: bool,
+    /// Por dónde va la conexión, si no es por la red local.
+    pub via: Option<Via>,
     pub prefs: DevicePrefs,
 }
 
@@ -108,8 +113,11 @@ pub struct TransferView {
     pub files: usize,
     pub size: u64,
     pub done: u64,
-    /// Bytes por segundo.
+    /// Bytes por segundo: los de ahora mismo o, si ya ha terminado, la media (0 si fue visto y no visto).
     pub rate: u64,
+    /// La velocidad en cada tramo de los que ha pasado, si está en marcha. Son sesenta tramos iguales de todo el envío;
+    /// los que valen 0 al principio ya estaban de un intento anterior.
+    pub speeds: Vec<u64>,
     pub state: TransferState,
     pub error: Option<String>,
     pub paths: Vec<PathBuf>,

@@ -105,7 +105,7 @@ const escenas = {
 
   /** Enviar: la tarjeta de un envío delante de la torre que lo recibe. */
   enviar() {
-    const el = lienzo(".card { zoom: 1.24; width: 262px !important; height: 168px !important; box-shadow: var(--float) !important; } .stop { display: none !important; } .aro2 { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .2); backdrop-filter: blur(10px) saturate(1.7); }");
+    const el = lienzo(".card { zoom: 1.24; width: 336px !important; height: 168px !important; box-shadow: var(--float) !important; } .stop { display: none !important; } .aro2 { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .2); backdrop-filter: blur(10px) saturate(1.7); }");
     const t = shot("torre-pecera", 1, 292); t.classList.add("suelto"); t.style.cssText += "left:62px;top:30px";
     const ring = document.querySelector("[data-device=b2pc] .ring").cloneNode(true); ring.style.width = "82px";
     const v = h('<span class="aro2"></span>'); v.append(ring); t.querySelector(".sc").append(v);

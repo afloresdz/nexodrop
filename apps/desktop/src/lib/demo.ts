@@ -1,6 +1,10 @@
 import { picture } from "./art";
 import type { Bridge, Device, Snapshot, Transfer } from "./types";
 
+/** A qué velocidad «va» el envío de la demostración cuando lleva pasada la parte `x`: como un wifi bueno, con algún bache. */
+const pace = (x: number) => 1.12e8 * (1 + .1 * Math.sin(x * 21) + .06 * Math.sin(x * 53 + 1) - .52 * Math.exp(-(((x - .17) / .022) ** 2)) - .34 * Math.exp(-(((x - .62) / .03) ** 2)) - .8 * Math.exp(-x * 70));
+const paces = (x: number) => Array.from({ length: Math.min(60, Math.floor(x * 60) + 1) }, (_, i) => pace((i + .5) / 60));
+
 /** Motor simulado: la interfaz completa sin red, para el navegador y para diseñar. */
 export function demoBridge(): Bridge {
   const prefs = { clipboard: true, autoAccept: true, headsets: true };
@@ -9,17 +13,17 @@ export function demoBridge(): Bridge {
   const s: Snapshot = {
     me: {
       id: "a1mac", name: "MacBook Pro", platform: "macos", form: "laptop", look: "macbook-pro", customLook: false, battery: 82, charging: false,
-      visibility: "trusted", clipboard: true, followAudio: true, downloads: "~/Descargas", port: 47821, hasAudio: true, family: true,
+      visibility: "trusted", clipboard: true, followAudio: true, downloads: "~/Descargas", port: 47821, hasAudio: true, family: true, lanHidden: false,
     },
     devices: [
-      { id: "b2pc", name: "Torre", platform: "windows", form: "desktop", look: "torre-pecera", customLook: false, battery: null, charging: false, trusted: true, family: true, online: true, prefs },
-      { id: "c7and", name: "Pixel 10", platform: "android", form: "phone", look: "pixel", customLook: false, battery: 64, charging: true, trusted: true, family: true, online: true, prefs },
-      { id: "d5ios", name: "iPhone", platform: "ios", form: "phone", look: "iphone-17-pro", customLook: false, battery: 41, charging: false, trusted: true, family: true, online: true, prefs: { ...prefs, headsets: false } },
+      { id: "b2pc", name: "Torre", platform: "windows", form: "desktop", look: "torre-pecera", customLook: false, battery: null, charging: false, trusted: true, family: true, online: true, via: null, prefs },
+      { id: "c7and", name: "Pixel 10", platform: "android", form: "phone", look: "pixel", customLook: false, battery: 64, charging: true, trusted: true, family: true, online: true, via: null, prefs },
+      { id: "d5ios", name: "iPhone", platform: "ios", form: "phone", look: "iphone-17-pro", customLook: false, battery: 41, charging: false, trusted: true, family: true, online: true, via: null, prefs: { ...prefs, headsets: false } },
     ],
     headsets: [{ address: "AC:80:0A:11:22:33", name: "WH-1000XM5", look: "sony-xm", customLook: false, battery: 70, on: "b2pc", known: ["a1mac", "b2pc", "c7and"], moving: false }],
     transfers: [
-      { id: 2, at: now - 11e3, device: "b2pc", deviceName: "Torre", outgoing: true, title: "Montaje final.mov", files: 1, size: 3.8e9, done: 1.2e9, rate: 1.12e8, state: "active", error: null, paths: [] },
-      { id: 1, at: now - 26 * 60e3, device: "c7and", deviceName: "Pixel 10", outgoing: false, title: "Fotos de Cádiz", files: 48, size: 2.14e8, done: 2.14e8, rate: 0, state: "done", error: null, paths: ["x"] },
+      { id: 2, at: now - 11e3, device: "b2pc", deviceName: "Torre", outgoing: true, title: "Montaje final.mov", files: 1, size: 3.8e9, done: 1.2e9, rate: pace(1.2 / 3.8), speeds: paces(1.2 / 3.8), state: "active", error: null, paths: [] },
+      { id: 1, at: now - 26 * 60e3, device: "c7and", deviceName: "Pixel 10", outgoing: false, title: "Fotos de Cádiz", files: 48, size: 2.14e8, done: 2.14e8, rate: 9.4e7, speeds: [], state: "done", error: null, paths: ["x"] },
     ],
     clips: [
       { id: 13, origin: "b2pc", at: now - 40e3, image: null, text: "https://doc.rust-lang.org/book/ch16-00-concurrency.html" },
@@ -29,10 +33,12 @@ export function demoBridge(): Bridge {
     ],
     prompts: [],
   };
-  // Escenas sueltas para diseñar y revisar: #vacio, #pide, #perdida, #sin-conexion. Y #readme, solo con lo que ya funciona.
+  // Escenas sueltas para diseñar y revisar: #vacio, #pide, #perdida, #sin-conexion, #fuera, #vpn. Y #readme, solo con lo que ya funciona.
   if (location.hash === "#readme") Object.assign(s.devices[2]!, { name: "Galaxy S25", platform: "android", look: "galaxy-s", prefs });
   if (location.hash === "#vacio") Object.assign(s, { devices: [], headsets: [], clips: [], transfers: [] });
   if (location.hash === "#sin-conexion") s.devices.forEach((d, i) => (d.online = i === 0));
+  if (location.hash === "#fuera") { s.devices[0]!.via = "tailscale"; s.devices[1]!.via = "vpn"; }
+  if (location.hash === "#vpn") { s.me.lanHidden = true; s.devices.forEach((d) => (d.online = false)); s.transfers.shift(); }
   if (location.hash === "#perdida") Object.assign(s.transfers[0]!, { state: "failed", error: "conexión perdida. Acerca los equipos y vuelve a intentarlo" });
   if (location.hash === "#pide") s.prompts.push({
     id: 90, device: "g8win", deviceName: "Portátil de Lucía", platform: "windows", form: "laptop", look: "", trusted: false,
@@ -54,9 +60,10 @@ export function demoBridge(): Bridge {
     const active = s.transfers.filter((t) => t.state === "active");
     if (!active.length) return;
     for (const t of active) {
-      t.rate = 1.1e8 * (0.9 + Math.random() * 0.25);
+      t.rate = pace(t.done / t.size) * (.97 + Math.random() * .06);
       t.done = Math.min(t.size, t.done + t.rate * 0.15);
-      if (t.done >= t.size) Object.assign(t, { state: "done", rate: 0 });
+      t.speeds = paces(t.done / t.size);
+      if (t.done >= t.size) Object.assign(t, { state: "done", rate: 1.06e8, speeds: [] });
     }
     push();
   }, 150);
@@ -64,7 +71,7 @@ export function demoBridge(): Bridge {
   const start = (device: string, title: string, files: number, size: number) => {
     const t: Transfer = {
       id: ++seq, at: Date.now(), device, deviceName: find(device)?.name ?? "", outgoing: true, title, files, size,
-      done: 0, rate: 0, state: "waiting", error: null, paths: [],
+      done: 0, rate: 0, speeds: [], state: "waiting", error: null, paths: [],
     };
     s.transfers.unshift(t);
     push();
@@ -102,7 +109,7 @@ export function demoBridge(): Bridge {
     },
     async pickAndSend(device, folder) { start(device, folder ? "Proyecto" : "Presentación.key", folder ? 212 : 1, folder ? 7.4e8 : 3.1e8); },
     async pickDownloads() {},
-    async cancel(id) { const t = s.transfers.find((t) => t.id === id); if (t) Object.assign(t, { state: "cancelled", rate: 0 }); push(); },
+    async cancel(id) { const t = s.transfers.find((t) => t.id === id); if (t) Object.assign(t, { state: "cancelled", rate: 0, speeds: [] }); push(); },
     async reveal() {},
     async clearTransfers() { s.transfers = s.transfers.filter((t) => t.state === "active" || t.state === "waiting"); push(); },
     async answer(id, accept, mine) {
@@ -121,7 +128,7 @@ export function demoBridge(): Bridge {
     async pair(id) { const d = find(id); if (d) await pairWith(d); },
     async pairAddress() {
       await wait(500);
-      await pairWith({ id: "e9lin", name: "Portátil de casa", platform: "linux", form: "laptop", look: "thinkpad", customLook: false, battery: 58, charging: false, trusted: false, family: false, online: true, prefs });
+      await pairWith({ id: "e9lin", name: "Portátil de casa", platform: "linux", form: "laptop", look: "thinkpad", customLook: false, battery: 58, charging: false, trusted: false, family: false, online: true, via: null, prefs });
     },
     async forget(id) { s.devices = s.devices.filter((d) => (id === s.me.id ? !d.family : d.id !== id)); s.headsets.forEach((h) => { if (h.on === id) h.on = null; }); push(); },
     async setName(name) { s.me.name = name.trim() || s.me.name; push(); },
@@ -132,7 +139,7 @@ export function demoBridge(): Bridge {
       if (v !== "everyone") return;
       await wait(900);
       if (s.me.visibility === "everyone" && !find("f3tab")) {
-        s.devices.push({ id: "f3tab", name: "Galaxy Tab", platform: "android", form: "tablet", look: "galaxy-tab", customLook: false, battery: null, charging: false, trusted: false, family: false, online: true, prefs });
+        s.devices.push({ id: "f3tab", name: "Galaxy Tab", platform: "android", form: "tablet", look: "galaxy-tab", customLook: false, battery: null, charging: false, trusted: false, family: false, online: true, via: null, prefs });
         push();
       }
     },

@@ -25,7 +25,9 @@ impl State {
             .iter()
             .filter(|(_, t)| t.prefs.headsets)
             .filter_map(|(id, _)| Some((*id, &self.status.get(id)?.headsets)));
+        // Se ve en qué equipo están aunque esté lejos, pero desde allí no pueden cambiar.
         for (id, list) in std::iter::once((me, &self.headsets)).chain(theirs) {
+            let reachable = id == me || self.close_by(id);
             for h in list {
                 let i = out.iter().position(|v| v.address == h.address).unwrap_or_else(|| {
                     let chosen = self.settings.headset_looks.get(&h.address);
@@ -42,7 +44,9 @@ impl State {
                     out.len() - 1
                 });
                 let v = &mut out[i];
-                v.known.push(id);
+                if reachable {
+                    v.known.push(id);
+                }
                 v.battery = v.battery.or(h.battery);
                 if h.connected && v.on.is_none() {
                     v.on = Some(id);
@@ -72,7 +76,13 @@ impl Nexo {
             return self.take_headset(address).await;
         }
         let conn = self.trusted_link(to)?;
+        self.within_reach(to)?;
         expect_ok(request(&conn, &Request::TakeHeadset { address: address.into() }).await?)
+    }
+
+    fn within_reach(&self, id: DeviceId) -> Result<()> {
+        let s = self.state();
+        if s.close_by(id) { Ok(()) } else { Err(Error::TooFar(s.name_of(id))) }
     }
 
     async fn claim(&self, address: &str, auto: bool) -> Result<()> {
@@ -88,8 +98,12 @@ impl Nexo {
             if s.moving.is_some() {
                 return Err(Error::HeadsetBusy("ya se están moviendo".into()));
             }
+            let holders = s.holders(address);
+            if let Some(far) = holders.iter().find(|id| !s.close_by(**id)) {
+                return Err(Error::TooFar(s.name_of(*far)));
+            }
             s.moving = Some(address.into());
-            (name, s.holders(address))
+            (name, holders)
         };
         self.touch();
         let res = self.handover(&audio, address, auto, &holders).await;
@@ -183,7 +197,7 @@ impl Nexo {
                 let s = self.state();
                 let mut free = s.headsets.iter().filter(|h| !h.connected);
                 let any_here = s.headsets.iter().any(|h| h.connected);
-                free.find(|h| !any_here && !s.holders(&h.address).is_empty()).map(|h| h.address.clone())
+                free.find(|h| !any_here && s.holders(&h.address).iter().any(|id| s.close_by(*id))).map(|h| h.address.clone())
             };
             if let Some(address) = target
                 && let Err(e) = self.claim(&address, true).await {

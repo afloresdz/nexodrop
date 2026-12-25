@@ -26,7 +26,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/app-oscuro.webp">
-  <img src="docs/img/app-claro.webp" alt="NexoDrop en un Mac, con los equipos en fila, un envío al 64 % y debajo lo último copiado y recibido. Delante, la app en un móvil Android.">
+  <img src="docs/img/app-claro.webp" alt="NexoDrop en un Mac, con los equipos en fila, un envío al 65 % y debajo lo último copiado y recibido. Delante, la app en un móvil Android.">
 </picture>
 
 ## Qué hace
@@ -36,10 +36,10 @@
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/img/enviar-oscuro.webp">
-        <img src="docs/img/enviar-claro.webp" alt="Tarjeta de un vídeo de 3,8 GB enviándose a una torre, al 64 %">
+        <img src="docs/img/enviar-claro.webp" alt="Tarjeta de un vídeo de 3,8 GB enviándose a una torre, al 65 %, con el gráfico de su velocidad">
       </picture>
       <h3>Envía lo que sea</h3>
-      <p>Arrastra archivos o carpetas hasta un equipo. En Android, desde el menú Compartir de cualquier app. Si se corta, al repetirlo sigue por donde iba.</p>
+      <p>Arrastra archivos o carpetas hasta un equipo. En Android, desde el menú Compartir de cualquier app. Ves a qué velocidad va en cada momento y, si se corta, al repetirlo sigue por donde iba.</p>
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -78,16 +78,23 @@
 | **Copiar para los demás** | Automático | Con un toque |
 | **Abrir un enlace en otro equipo** | Sí | Sí |
 | **Cascos Bluetooth** | Música y llamadas | Solo música |
+| **Fuera de casa** | Con Tailscale u otra VPN | Con Tailscale u otra VPN |
+
+En casa todo va por la red local, también entre routers distintos si se conocen entre ellos. Fuera, tus equipos se buscan solos por
+el Tailscale o la VPN que ya tengas y, al volver, pasan otra vez a la red local. No hay que configurar nada.
 
 El iPhone llegará más adelante. [Aquí está lo que permite cada sistema](docs/ANALISIS.md), con sus fuentes.
 
 > [!NOTE]
-> Es la versión 0.1 y acaba de salir. El cambio de cascos todavía no se ha probado con cascos reales, y la app de Android solo se
-> ha probado en un emulador. Si algo no te funciona, [cuéntalo aquí](https://github.com/afloresdz/nexodrop/issues).
+> Es la versión 0.1 y acaba de salir. El cambio de cascos todavía no se ha probado con cascos reales, la app de Android solo se
+> ha probado en un emulador, y el uso fuera de casa solo con redes simuladas. Las imágenes son de la app con datos de muestra.
+> Si algo no te funciona, [cuéntalo aquí](https://github.com/afloresdz/nexodrop/issues).
 
 ## Seguridad
 
-- **De equipo a equipo.** Los archivos no pasan por ningún servidor: van por tu red local.
+- **De equipo a equipo.** Los archivos no pasan por ningún servidor de NexoDrop: van por tu red local o, fuera de casa, por tu propia VPN.
+- **Estar en la misma red no da acceso.** Ni en la misma VPN. Solo entran los equipos emparejados, y solo los tuyos saben en qué
+  direcciones encontrarte.
 - **Cifrado siempre.** QUIC con TLS 1.3, y cada equipo comprueba la clave del otro en cada conexión.
 - **Tú decides quién entra.** Un equipo sin emparejar no puede ver tu portapapeles, y sus archivos esperan a que los aceptes.
 - **Si pierdes uno, fuera de todos.** Al quitar un equipo de los tuyos, los demás dejan de confiar en él. El que esté apagado se

@@ -176,7 +176,7 @@ private fun Share(uris: List<Uri>, shared: String, direct: String?, finish: () -
                                 }
                             }
                             Line(d.name, Type.strong)
-                            Line(when { done == d.id -> if (copied) "Copiado" else "Hecho"; busy == d.id -> "Enviando"; !d.online -> "Desconectado"; else -> d.platform.label }, Type.small, if (done == d.id) C.good else C.soft)
+                            Line(when { done == d.id -> if (copied) "Copiado" else "Hecho"; busy == d.id -> "Enviando"; !d.online -> "Desconectado"; else -> d.via?.label ?: d.platform.label }, Type.small, if (done == d.id) C.good else C.soft)
                         }
                     }
                 }
