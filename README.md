@@ -116,14 +116,13 @@ puedes elegir otro.
 
 ## Descargar
 
-Todavía no hay una versión publicada. Con una cuenta de GitHub puedes bajar los instaladores de la última compilación, al final de
-cada página:
+La [última versión](https://github.com/afloresdz/nexodrop/releases/latest), para cada sistema:
 
 | | | La primera vez |
 |---|---|---|
-| **Mac** | [NexoDrop-Mac](https://github.com/afloresdz/nexodrop/actions/runs/51790236719) | Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente |
-| **Windows** | [NexoDrop-Windows](https://github.com/afloresdz/nexodrop/actions/runs/51790236719) | Más información → Ejecutar de todas formas |
-| **Android 11 o posterior** | [NexoDrop-Android](https://github.com/afloresdz/nexodrop/actions/runs/51790236719) | Permitir «Instalar apps desconocidas» |
+| **Mac** | [NexoDrop-Mac.dmg](https://github.com/afloresdz/nexodrop/releases/latest/download/NexoDrop-Mac.dmg) | Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente |
+| **Windows** | [NexoDrop-Windows.exe](https://github.com/afloresdz/nexodrop/releases/latest/download/NexoDrop-Windows.exe) | Más información → Ejecutar de todas formas |
+| **Android 11 o posterior** | [NexoDrop-Android.apk](https://github.com/afloresdz/nexodrop/releases/latest/download/NexoDrop-Android.apk) | Permitir «Instalar apps desconocidas» |
 
 El sistema avisa porque los instaladores aún no van firmados por un desarrollador registrado.
 
@@ -200,6 +199,9 @@ Dos instancias en la misma máquina, con datos separados: arranca la app con `NE
 <br>
 
 En GitHub: Actions → Instaladores → Run workflow.
+
+Para publicar una versión, escribe sus novedades en `docs/versiones/v0.2.0.md` y sube la etiqueta `v0.2.0`. Si todo sale bien, se
+publica sola.
 
 </details>
 
