@@ -29,7 +29,8 @@ export function demoBridge(): Bridge {
     ],
     prompts: [],
   };
-  // Escenas sueltas para diseñar y revisar: #vacio, #pide, #perdida, #sin-conexion.
+  // Escenas sueltas para diseñar y revisar: #vacio, #pide, #perdida, #sin-conexion. Y #readme, solo con lo que ya funciona.
+  if (location.hash === "#readme") Object.assign(s.devices[2]!, { name: "Galaxy S25", platform: "android", look: "galaxy-s", prefs });
   if (location.hash === "#vacio") Object.assign(s, { devices: [], headsets: [], clips: [], transfers: [] });
   if (location.hash === "#sin-conexion") s.devices.forEach((d, i) => (d.online = i === 0));
   if (location.hash === "#perdida") Object.assign(s.transfers[0]!, { state: "failed", error: "conexión perdida. Acerca los equipos y vuelve a intentarlo" });

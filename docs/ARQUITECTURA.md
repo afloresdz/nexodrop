@@ -101,6 +101,28 @@ python art/wallpapers.py renders 40
 python art/export.py renders apps/desktop/src/art
 ```
 
+### Las del README
+
+Salen de la propia app con equipos simulados, en claro y en oscuro, así que al cambiar la interfaz basta con volver a hacerlas.
+Hacen falta Playwright y Pillow. En `apps/desktop`:
+
+```bash
+npm run demo
+```
+
+Y desde la raíz; `portada`, `app` o cualquier otra escena detrás de la carpeta rehace solo esa:
+
+```bash
+node art/readme/generar.cjs /tmp/readme
+```
+
+```bash
+python art/readme/empaquetar.py /tmp/readme docs/img
+```
+
+La portada son 240 fotogramas en cada tema y tarda un par de minutos. El móvil que sale delante de la ventana es una captura del emulador:
+`art/readme/android-claro.webp` y `android-oscuro.webp`, de 720 × 1600.
+
 ## Marca
 
 El código, los paquetes y el servicio de red conservan el nombre corto, `nexo`: cambiarlo separaría los equipos ya emparejados.
