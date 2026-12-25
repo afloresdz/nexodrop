@@ -75,9 +75,8 @@ jobs:
           if-no-files-found: error
       - run: cargo test --locked -p nexo-core -p nexo-mobile
 
-  # Con una etiqueta v*, y solo si los tres instaladores y sus pruebas han salido bien.
+  # Solo si los tres instaladores y sus pruebas han salido bien. Sin etiqueta, los reúne y no publica nada.
   publicar:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: [escritorio, android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -96,4 +95,14 @@ jobs:
           mv bajado/NexoDrop-Mac/*.dmg salida/NexoDrop-Mac.dmg
           mv bajado/NexoDrop-Windows/*.exe salida/NexoDrop-Windows.exe
           mv bajado/NexoDrop-Android/*.apk salida/NexoDrop-Android.apk
-      - run: gh release create "$VERSION" salida/* --verify-tag --title "NexoDrop ${VERSION#v}" --notes-file "docs/versiones/$VERSION.md"
+          ls -l salida
+      # Si la versión se ha creado a mano en GitHub, se completa.
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          datos=(--title "NexoDrop ${VERSION#v}" --notes-file "docs/versiones/$VERSION.md")
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            gh release edit "$VERSION" "${datos[@]}"
+            gh release upload "$VERSION" salida/* --clobber
+          else
+            gh release create "$VERSION" salida/* --verify-tag "${datos[@]}"
+          fi
