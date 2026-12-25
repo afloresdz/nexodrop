@@ -26,8 +26,8 @@ android {
         minSdk = minimum
         // Con 37 habría que pedir a la persona el permiso de red local, que hoy viene concedido.
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
         ndk { abiFilters += abis }
     }
     signingConfigs {
