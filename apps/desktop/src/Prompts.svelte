@@ -58,7 +58,7 @@
         {#if joinable && !p.kind.answered}
           <div class="group">
             <Switch label="Es uno de mis equipos" on={mine} set={(on) => (guest = on ? 0 : p.id)}
-              note={!mine ? "Solo podrá enviarte archivos, y tendrás que aceptarlos" : family.length ? `Se empareja también con ${names(family)}` : "Los que añadas después se emparejarán con los dos"} />
+              note={!mine ? "Solo podrá enviarte archivos, y tendrás que aceptarlos" : family.length ? `Se empareja también con ${names(family)}` : "Se empareja con todos los tuyos, también con los que añadas después"} />
           </div>
         {/if}
         <div class="acts">

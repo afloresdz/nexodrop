@@ -47,7 +47,7 @@
         <img src="docs/img/copiar-claro.webp" alt="Un enlace, una imagen y una dirección, copiados en tres equipos distintos">
       </picture>
       <h3>Copia aquí, pega allí</h3>
-      <p>Texto, enlaces e imágenes pasan solos de un equipo a otro. Desde Android es un toque: el sistema no deja que sea automático.</p>
+      <p>Texto, enlaces e imágenes pasan solos de un equipo a otro. Desde Android es un toque en la notificación, para todos o para el que elijas: el sistema no deja que sea automático.</p>
     </td>
   </tr>
   <tr>

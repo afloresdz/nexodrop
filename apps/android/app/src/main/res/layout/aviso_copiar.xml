@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La notificación plegada: los botones de copiar, a un toque. Caben en 236 dp, lo que deja un móvil estrecho. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <TextView android:id="@+id/todos" style="@style/Nexo.AvisoBoton" />
+
+    <TextView android:id="@+id/uno" style="@style/Nexo.AvisoBoton" android:layout_marginStart="8dp" />
+</LinearLayout>

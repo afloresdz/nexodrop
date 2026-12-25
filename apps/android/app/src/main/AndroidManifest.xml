@@ -72,6 +72,15 @@
             android:taskAffinity=""
             android:theme="@style/Nexo.Invisible" />
 
+        <!-- «Copiar para uno», desde la notificación. -->
+        <activity
+            android:name=".ui.PickActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Nexo.Encima" />
+
         <!-- En el menú de texto seleccionado no hace falta ni copiar. -->
         <activity
             android:name=".system.TextActivity"

@@ -7,6 +7,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.os.Build
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
@@ -20,6 +23,7 @@ import app.nexo.engine.Transfer
 import app.nexo.engine.TransferState
 import app.nexo.ui.ArtBitmap
 import app.nexo.ui.MainActivity
+import app.nexo.ui.PickActivity
 import app.nexo.ui.bytes
 import app.nexo.ui.isImage
 import app.nexo.ui.remaining
@@ -42,14 +46,30 @@ class Notices(private val context: Context) {
             else -> "Conectado con ${near.size} equipos"
         }
         val b = base(STATUS_CHANNEL).setContentTitle(title).setOngoing(true).setShowWhen(false).setGroup("estado")
-            .setPriority(NotificationCompat.PRIORITY_MIN).setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW).setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(open()).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
         if (near.size > 1) b.setContentText(near.joinToString { it.name })
         else if (near.isEmpty() && s != null) b.setContentText("Abre NexoDrop en el otro equipo.")
         if (near.isNotEmpty() && s?.me?.clipboard == true) {
-            b.addAction(R.drawable.ic_copy, "Enviar lo copiado", activity(ClipActivity::class.java, 1))
+            // Android solo enseña lo copiado a la app que está delante: los dos abren una ventana un instante.
+            val all = activity(ClipActivity::class.java, 1)
+            val one = activity(PickActivity::class.java, 2)
+            if (near.size == 1) b.addAction(R.drawable.ic_copy, "Copiar en ${near[0].name}", all)
+            else b.addAction(R.drawable.ic_copy, "Copiar para todos", all).addAction(R.drawable.ic_copy, "Copiar para uno", one)
+            // Android solo enseña esos botones al desplegar el aviso. Plegado, van en el sitio del texto.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setCustomContentView(RemoteViews(context.packageName, R.layout.aviso_copiar).apply {
+                button(R.id.todos, if (near.size == 1) "Copiar en ${near[0].name}" else "A todos", "Copiar para todos".takeIf { near.size > 1 }, all)
+                if (near.size == 1) setViewVisibility(R.id.uno, View.GONE) else button(R.id.uno, "A uno", "Copiar para uno", one)
+            })
         }
         return b.build()
+    }
+
+    private fun RemoteViews.button(id: Int, text: String, spoken: String?, tap: PendingIntent) {
+        setTextViewText(id, text)
+        setTextViewCompoundDrawablesRelative(id, R.drawable.ic_aviso_copiar, 0, 0, 0)
+        spoken?.let { setContentDescription(id, it) }
+        setOnClickPendingIntent(id, tap)
     }
 
     fun update(s: Snapshot) {
@@ -178,7 +198,9 @@ class Notices(private val context: Context) {
         private const val ACTION = 0xFF2459F5.toInt()
         private const val PROGRESS = 0xFFFF6024.toInt()
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        private const val STATUS_CHANNEL = "estado"
+        /** En «estado» Android dejaba el aviso plegado al final, sin los botones a mano. */
+        private const val OLD_STATUS_CHANNEL = "estado"
+        private const val STATUS_CHANNEL = "conexion"
         private const val TRANSFER_CHANNEL = "envios"
         private const val QUESTION_CHANNEL = "preguntas"
         private const val RECEIVED_CHANNEL = "recibido"
@@ -187,8 +209,10 @@ class Notices(private val context: Context) {
         fun channels(context: Context) {
             fun channel(id: String, name: String, level: Int, note: String) =
                 NotificationChannel(id, name, level).apply { description = note; setShowBadge(level >= NotificationManager.IMPORTANCE_DEFAULT) }
-            context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
-                channel(STATUS_CHANNEL, "Conexión", NotificationManager.IMPORTANCE_MIN, "El aviso fijo que mantiene NexoDrop disponible con la app cerrada"),
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.deleteNotificationChannel(OLD_STATUS_CHANNEL)
+            manager.createNotificationChannels(listOf(
+                channel(STATUS_CHANNEL, "Conexión", NotificationManager.IMPORTANCE_LOW, "El aviso fijo que mantiene NexoDrop disponible con la app cerrada, con los botones para copiar en los demás"),
                 channel(TRANSFER_CHANNEL, "Envíos", NotificationManager.IMPORTANCE_LOW, "Cuánto falta y si han llegado"),
                 channel(QUESTION_CHANNEL, "Peticiones", NotificationManager.IMPORTANCE_HIGH, "Alguien quiere emparejarse, enviarte algo o abrir un enlace aquí"),
                 channel(RECEIVED_CHANNEL, "Archivos recibidos", NotificationManager.IMPORTANCE_DEFAULT, "Para abrirlos con un toque"),

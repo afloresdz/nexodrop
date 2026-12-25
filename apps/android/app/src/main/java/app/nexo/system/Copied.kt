@@ -40,16 +40,27 @@ object Copied {
         }
     }
 
-    /** Lo envía y devuelve lo que hay que contarle a la persona. */
-    suspend fun send(context: Context, to: String? = null): String {
+    sealed interface Content
+    data class Text(val text: String) : Content
+    data class Image(val uri: Uri) : Content
+
+    /** Lo copiado. Solo se puede leer con la ventana delante. */
+    suspend fun read(context: Context): Content {
         val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
         val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0) ?: throw IOException("no hay nada copiado")
         if (clip.description.extras?.getBoolean(SENSITIVE) == true) throw IOException("es una contraseña: no sale de este móvil")
-        val image = item.uri?.takeIf { clip.description.hasMimeType("image/*") }
-        if (image != null) return report(to) { App.nexo.shareImage(png(context, image), to) }
+        item.uri?.takeIf { clip.description.hasMimeType("image/*") }?.let { return Image(it) }
         val text = withContext(Dispatchers.IO) { item.coerceToText(context)?.toString() }.orEmpty()
         if (text.isBlank()) throw IOException("no hay texto ni imágenes en lo copiado")
-        return send(text, to)
+        return Text(text)
+    }
+
+    /** Lo envía y devuelve lo que hay que contarle a la persona. */
+    suspend fun send(context: Context, to: String? = null) = send(context, read(context), to)
+
+    suspend fun send(context: Context, what: Content, to: String? = null) = when (what) {
+        is Image -> report(to) { App.nexo.shareImage(png(context, what.uri), to) }
+        is Text -> send(what.text, to)
     }
 
     suspend fun send(text: String, to: String? = null) = report(to) { App.nexo.shareText(text, to) }

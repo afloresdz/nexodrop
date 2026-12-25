@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,6 +61,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** «Copiar para uno»: lo copiado, y a quién. */
+class PickActivity : ComponentActivity() {
+    override fun onCreate(state: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(state)
+        setContent { NexoTheme { Share(emptyList(), "", null, ::finish, copied = true) } }
+    }
+}
 
 /** Lo que sale al elegir Nexo en el menú Compartir de cualquier app. */
 class ShareActivity : ComponentActivity() {
@@ -78,7 +88,7 @@ class ShareActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Share(uris: List<Uri>, text: String, direct: String?, finish: () -> Unit) {
+private fun Share(uris: List<Uri>, shared: String, direct: String?, finish: () -> Unit, copied: Boolean = false) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val act = rememberAct()
     val s by App.nexo.state.collectAsStateWithLifecycle()
@@ -86,8 +96,17 @@ private fun Share(uris: List<Uri>, text: String, direct: String?, finish: () -> 
     val close = { shown.targetState = false }
     if (shown.isIdle && !shown.currentState) LaunchedEffect(Unit) { finish() }
 
+    // Android no deja leer lo copiado hasta que la ventana tiene el foco.
+    var clip by remember { mutableStateOf<Copied.Content?>(null) }
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused) {
+        if (!copied || !focused || clip != null) return@LaunchedEffect
+        try { clip = Copied.read(context) } catch (e: Exception) { act.say(e.message ?: "No se puede leer lo copiado", true); delay(2600); close() }
+    }
+    val text = if (copied) (clip as? Copied.Text)?.text?.trim().orEmpty() else shared
+
     var files by remember { mutableStateOf<List<Contents.Item>?>(null) }
-    var opening by remember { mutableStateOf(isLink(text)) }
+    var opening by remember { mutableStateOf(isLink(shared)) }
     var busy by remember { mutableStateOf<String?>(null) }
     var transfer by remember { mutableStateOf<Long?>(null) }
     var done by remember { mutableStateOf<String?>(null) }
@@ -103,6 +122,7 @@ private fun Share(uris: List<Uri>, text: String, direct: String?, finish: () -> 
             when {
                 uris.isNotEmpty() -> transfer = Contents.send(context, d.id, files ?: return@run)
                 opening -> { App.nexo.openUrl(d.id, text); done = d.id }
+                copied -> { Copied.send(context, clip ?: return@run, d.id); done = d.id }
                 else -> { Copied.send(text, d.id); done = d.id }
             }
         }
@@ -133,20 +153,20 @@ private fun Share(uris: List<Uri>, text: String, direct: String?, finish: () -> 
                     .pointerInput(Unit) { detectTapGestures { } }.padding(vertical = 20.dp),
                 Arrangement.spacedBy(18.dp),
             ) {
-                Row(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Preview(uris, files, text) { RoundButton(R.drawable.ic_x, "Cerrar", size = 38.dp, ink = C.soft, onClick = close) } }
+                Row(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Preview(uris, files, text, clip) { RoundButton(R.drawable.ic_x, "Cerrar", size = 38.dp, ink = C.soft, onClick = close) } }
                 if (isLink(text) && uris.isEmpty()) Row(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp)) {
                     Pill("Abrir allí", tone = if (opening) Tone.main else Tone.plain, icon = R.drawable.ic_arrow_square_out) { opening = true }
                     Pill("Copiar allí", tone = if (opening) Tone.plain else Tone.main, icon = R.drawable.ic_copy) { opening = false }
                 }
-                val devices = s?.devices.orEmpty().filter { it.trusted }
+                val devices = s?.devices.orEmpty().filter { it.trusted && (!copied || it.family || it.prefs.clipboard) }
                 if (s != null && devices.isEmpty()) Column(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                     Note("Aún no has añadido ningún equipo.")
                     Pill("Abrir NexoDrop", tone = Tone.main, big = true) { context.startActivity(Intent(context, MainActivity::class.java)); finish() }
                 } else LazyRow(Modifier.fillMaxWidth().height(172.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
                     items(devices, { it.id }) { d ->
-                        val ready = d.online && (busy == null || busy == d.id) && (uris.isEmpty() || files != null)
+                        val ready = d.online && (busy == null || busy == d.id) && (uris.isEmpty() || files != null) && (!copied || clip != null)
                         Column(
-                            Modifier.width(150.dp).alpha(if (ready) 1f else .35f).press(RoundedCornerShape(24.dp), ready && busy == null, "Enviar", onClick = { pick(d) }).padding(vertical = 12.dp),
+                            Modifier.width(150.dp).alpha(if (ready) 1f else .35f).press(RoundedCornerShape(24.dp), ready && busy == null, if (copied) "Copiar" else "Enviar", onClick = { pick(d) }).padding(vertical = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Box(Modifier.height(106.dp).padding(bottom = 14.dp), Alignment.BottomCenter) {
@@ -156,7 +176,7 @@ private fun Share(uris: List<Uri>, text: String, direct: String?, finish: () -> 
                                 }
                             }
                             Line(d.name, Type.strong)
-                            Line(when { done == d.id -> "Hecho"; busy == d.id -> "Enviando"; !d.online -> "Desconectado"; else -> d.platform.label }, Type.small, if (done == d.id) C.good else C.soft)
+                            Line(when { done == d.id -> if (copied) "Copiado" else "Hecho"; busy == d.id -> "Enviando"; !d.online -> "Desconectado"; else -> d.platform.label }, Type.small, if (done == d.id) C.good else C.soft)
                         }
                     }
                 }
@@ -171,16 +191,18 @@ private fun Share(uris: List<Uri>, text: String, direct: String?, finish: () -> 
 private fun Over(content: @Composable () -> Unit) = Box(Modifier.fillMaxSize().background(Color(0x73000000)), Alignment.Center) { content() }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.Preview(uris: List<Uri>, files: List<Contents.Item>?, text: String, after: @Composable () -> Unit) {
+private fun androidx.compose.foundation.layout.RowScope.Preview(uris: List<Uri>, files: List<Contents.Item>?, text: String, clip: Copied.Content?, after: @Composable () -> Unit) {
     val first = files?.firstOrNull()
-    val thumb = uriThumbnail(uris.firstOrNull()?.takeIf { first?.type?.startsWith("image/") == true || first?.type?.startsWith("video/") == true }, 160)
+    val image = (clip as? Copied.Image)?.uri
+    val thumb = uriThumbnail(image ?: uris.firstOrNull()?.takeIf { first?.type?.startsWith("image/") == true || first?.type?.startsWith("video/") == true }, 160)
     when {
         thumb != null -> Image(thumb, null, Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)), contentScale = ContentScale.Crop)
         uris.isNotEmpty() -> FileIcon(first?.name ?: "a.  ", uris.size, 56.dp)
         else -> Box(Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)).background(C.accent), Alignment.Center) { Icon(if (isLink(text)) R.drawable.ic_link_simple else R.drawable.ic_clipboard_text, 26.dp, Color.White) }
     }
     Column(Modifier.weight(1f)) {
-        if (uris.isEmpty()) Line(text, Type.strong, lines = 2)
+        if (image != null) Line("Imagen copiada", Type.strong)
+        else if (uris.isEmpty()) Line(text, Type.strong, lines = 2)
         else {
             Line(if (uris.size > 1) "${uris.size} archivos" else first?.name ?: "Preparando", Type.strong)
             Line(files?.sumOf { it.size }?.let(::bytes) ?: "Leyendo el contenido", Type.small, C.soft)

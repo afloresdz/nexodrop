@@ -98,7 +98,7 @@ private fun Pairing(p: Prompt, k: Kind.Pair, s: Snapshot, answer: (accept: Boole
         val note = when {
             !mine -> "Solo podrá enviarte archivos, y tendrás que aceptarlos"
             family.isNotEmpty() -> "Se empareja también con ${names(family)}"
-            else -> "Los que añadas después se emparejarán con los dos"
+            else -> "Se empareja con todos los tuyos, también con los que añadas después"
         }
         Toggle("Es uno de mis equipos", note, mine) { mine = it }
     }

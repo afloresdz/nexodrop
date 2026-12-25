@@ -45,7 +45,7 @@ const ESCENAS = {
       const q = await b.newPage({ viewport: { width: 1200, height: 740 }, deviceScaleFactor: 1.6 });
       const borde = tema === "claro" ? "rgb(0 0 0 / .13)" : "rgb(255 255 255 / .2)";
       await q.setContent(`<style>body{margin:0;background:none}div{position:absolute;overflow:hidden;box-shadow:0 0 0 1px ${borde},0 24px 48px -18px rgb(0 0 0 / .42)}img{display:block;width:100%}i{position:absolute;top:18px;width:12px;height:12px;border-radius:50%}
-        .pc{left:14px;top:10px;width:1016px;border-radius:14px}.movil{right:16px;bottom:34px;width:262px;border-radius:36px;outline:7px solid #0b0b0d;box-shadow:0 0 0 8px ${tema === "claro" ? "#55565e" : "#5a5b64"},0 30px 54px -14px rgb(0 0 0 / .6)}</style>
+        .pc{left:14px;top:10px;width:1016px;border-radius:14px}.movil{right:16px;bottom:34px;width:262px;padding-top:8px;background:${tema === "claro" ? "#fff" : "#2d2c33"};border-radius:32px;outline:7px solid #0b0b0d;box-shadow:0 0 0 8px ${tema === "claro" ? "#55565e" : "#5a5b64"},0 30px 54px -14px rgb(0 0 0 / .6)}</style>
         <div class="pc"><img src="data:image/png;base64,${pc}"><i style="left:20px;background:#ff5f57"></i><i style="left:40px;background:#febc2e"></i><i style="left:60px;background:#28c840"></i></div><div class="movil"><img src="data:image/webp;base64,${movil}"></div>`);
       await q.waitForTimeout(300);
       await q.screenshot({ path: path.join(salida, `app-${tema}.png`), omitBackground: true });

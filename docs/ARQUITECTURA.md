@@ -67,13 +67,15 @@ nunca se sobrescribe nada. Los enlaces solo pueden ser `http` o `https`.
 ## Android
 
 - `NexoService` es un servicio en primer plano de tipo `connectedDevice`. Mantiene el motor con la app cerrada, vuelve solo si
-  Android cierra el proceso y arranca al encender el móvil. La notificación fija es obligatoria; va en silencio.
+  Android cierra el proceso y arranca al encender el móvil. La notificación fija es obligatoria; va en silencio y
+  lleva a la vista los botones para copiar en los demás.
 - Con «Disponible con la app cerrada» apagado, el motor se para tres minutos después de salir de la app, cuando no quede ningún
   envío en marcha.
 - Escuchar los anuncios de la red gasta batería, así que solo se hace con la pantalla encendida. Los equipos conocidos se
   reencuentran por su última dirección.
 - Android solo deja leer el portapapeles a la app que tiene el foco. El ajuste rápido y la notificación abren `ClipActivity`,
-  una ventana invisible que lo toma, manda lo copiado y se cierra. En el menú del texto seleccionado no hace falta ni copiar.
+  una ventana invisible que lo toma, manda lo copiado y se cierra. «Copiar para uno» abre `PickActivity`, que enseña lo copiado y
+  pregunta a quién. En el menú del texto seleccionado no hace falta ni copiar.
 - Lo que se comparte desde otra app llega como contenido prestado, sin ruta: el motor lo lee del descriptor abierto
   (`send_shared`), sin copiarlo antes.
 - Lo recibido va a `Download/NexoDrop`, sin pedir permiso de almacenamiento.
