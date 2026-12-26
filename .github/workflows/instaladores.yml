@@ -129,6 +129,10 @@ jobs:
       - run: bash apps/android/firmar.sh salida/NexoDrop-Android.apk
         env:
           FIRMA: ${{ secrets.FIRMA_ANDROID }}
+      # Lo que miran las apps para actualizarse. Lo último, porque lleva la huella de los archivos ya firmados.
+      - run: bash apps/desktop/lista.sh "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)" salida
+        env:
+          FIRMA: ${{ secrets.FIRMA_MAC }}
       # Si la versión se ha creado a mano en GitHub, se completa.
       - if: startsWith(github.ref, 'refs/tags/v')
         run: |

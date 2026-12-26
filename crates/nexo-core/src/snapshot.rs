@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     identity::DeviceId,
@@ -45,6 +45,34 @@ pub struct Me {
     pub family: bool,
     /// Una VPN de este equipo no deja pasar la red local, y por eso no se ve a los demás.
     pub lan_hidden: bool,
+    /// Cómo va lo de actualizarse, si esta copia puede.
+    pub update: Option<UpdateView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateView {
+    /// Se instala sola cuando no se está usando.
+    pub auto: bool,
+    pub stage: UpdateStage,
+    /// La que espera, si hay una más nueva.
+    pub version: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateStage {
+    /// Aún no se sabe si hay otra: no se ha mirado o no se ha podido.
+    #[default]
+    Idle,
+    /// Esta es la última.
+    Latest,
+    /// Preguntando o bajándola.
+    Busy,
+    /// Bajada y comprobada.
+    Ready,
+    /// Aquí la tiene que instalar la persona.
+    Manual,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -56,6 +56,8 @@ import app.nexo.engine.Headset
 import app.nexo.engine.Me
 import app.nexo.engine.Prefs
 import app.nexo.engine.Snapshot
+import app.nexo.engine.Stage
+import app.nexo.engine.Update
 import app.nexo.system.NexoService
 import app.nexo.system.Opening
 import app.nexo.system.Settings
@@ -183,7 +185,7 @@ private fun Place(d: Drawn, name: String, h: Headset, idle: String, online: Bool
 }
 
 @Composable
-fun SettingsSheet(me: Me, act: Act, askBluetooth: () -> Unit, askBattery: () -> Unit, unlimited: Boolean, close: () -> Unit) {
+fun SettingsSheet(me: Me, act: Act, askBluetooth: () -> Unit, askBattery: () -> Unit, unlimited: Boolean, askInstall: () -> Unit, installs: Boolean, close: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
     var looks by remember { mutableStateOf(false) }
@@ -219,14 +221,42 @@ fun SettingsSheet(me: Me, act: Act, askBluetooth: () -> Unit, askBattery: () -> 
                         act.run { Opening.open(context, emptyList()) }
                     }
                 }
+                me.update?.let { u ->
+                    Group {
+                        Toggle("Actualizarse sola", "Mira en GitHub si hay una versión nueva y la instala cuando no la estés usando", u.auto) { act.run { App.nexo.setAutoUpdate(it) } }
+                        if (u.auto && !installs) Entry("Sin preguntar cada vez", "Android pide que dejes a NexoDrop instalar apps. Solo se instala a sí misma.", after = { Pill("Permitir", onClick = askInstall) })
+                        Newer(u, act)
+                    }
+                }
                 if (me.family) Sure("Desvincular este móvil", "Sí, desvincularlo de todos") { act.run { App.nexo.forget(me.id) }; close() }
                 Column(Modifier.padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                     Logo()
-                    Line("Versión ${BuildConfig.VERSION_NAME}", Type.small, C.soft)
+                    if (me.update == null) Line("Versión ${BuildConfig.VERSION_NAME}", Type.small, C.soft)
                 }
             }
         }
     }
+}
+
+/** Qué versión es esta y si hay otra. */
+@Composable
+private fun Newer(u: Update, act: Act) {
+    val waiting = u.stage == Stage.ready || u.stage == Stage.manual
+    val note = when (u.stage) {
+        Stage.idle -> null
+        Stage.latest -> "Es la última"
+        Stage.busy -> "Buscando otra más nueva"
+        Stage.ready -> "La ${u.version} está lista${if (u.auto) " y se instalará al salir" else ""}"
+        Stage.manual -> "La ${u.version} está lista"
+    }
+    Entry("Versión ${BuildConfig.VERSION_NAME}", note, after = {
+        if (waiting) Pill("Actualizar", tone = Tone.main) {
+            act.run {
+                if (App.nexo.state.value?.busy == true) throw IllegalStateException("Hay un envío en marcha. Inténtalo al terminar.")
+                App.updates.install()
+            }
+        } else Pill("Buscar", enabled = u.stage != Stage.busy) { act.run { if (!App.updates.look()) act.say("No se ha podido comprobar", true) } }
+    })
 }
 
 /** Escaparate para elegir cómo se ve un equipo o unos cascos. */

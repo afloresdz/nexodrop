@@ -77,6 +77,7 @@ class NexoService : LifecycleService() {
         lifecycleScope.launch { for (one in changed) { delay(400); changed.tryReceive(); nexo.networkChanged() } }
         lifecycleScope.launch { delay(10_000); leaveIfUnwanted() }
         lifecycleScope.launch { nexo.events.collect(::tell) }
+        lifecycleScope.launch { runCatching { App.updates.watch() } }
         lifecycleScope.launch {
             nexo.state.filterNotNull().map { s -> s.transfers.any { it.live } }.distinctUntilChanged().collectLatest(::hurry)
         }

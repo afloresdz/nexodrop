@@ -103,6 +103,13 @@ class Notices(private val context: Context) {
         }
     }
 
+    /** Una versión nueva que Android no deja instalar sin preguntar. Al tocarlo pregunta, o explica cómo evitarlo. */
+    fun update(version: String, question: Intent?) {
+        val tap = if (question == null) PendingIntent.getActivity(context, 4, Intent(context, MainActivity::class.java).putExtra("device", MainActivity.SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FLAGS)
+            else PendingIntent.getActivity(context, 5, question, FLAGS)
+        post(UPDATE, base(UPDATE_CHANNEL).setContentTitle("NexoDrop $version está lista").setContentText("Toca para actualizar").setAutoCancel(true).setOnlyAlertOnce(true).setContentIntent(tap).build())
+    }
+
     private fun progress(live: List<Transfer>): Notification {
         val t = live.first()
         val size = live.sumOf { it.size }
@@ -198,6 +205,7 @@ class Notices(private val context: Context) {
         const val STATUS = 1
         private const val TRANSFER = 2
         private const val HEADSET = 3
+        private const val UPDATE = 4
         /** Los de la marca: azul para tocar, naranja para lo que está en camino. */
         private const val ACTION = 0xFF2459F5.toInt()
         private const val PROGRESS = 0xFFFF6024.toInt()
@@ -209,6 +217,7 @@ class Notices(private val context: Context) {
         private const val QUESTION_CHANNEL = "preguntas"
         private const val RECEIVED_CHANNEL = "recibido"
         private const val HEADSET_CHANNEL = "cascos"
+        private const val UPDATE_CHANNEL = "versiones"
 
         fun channels(context: Context) {
             fun channel(id: String, name: String, level: Int, note: String) =
@@ -221,6 +230,7 @@ class Notices(private val context: Context) {
                 channel(QUESTION_CHANNEL, "Peticiones", NotificationManager.IMPORTANCE_HIGH, "Alguien quiere emparejarse, enviarte algo o abrir un enlace aquí"),
                 channel(RECEIVED_CHANNEL, "Archivos recibidos", NotificationManager.IMPORTANCE_DEFAULT, "Para abrirlos con un toque"),
                 channel(HEADSET_CHANNEL, "Cascos", NotificationManager.IMPORTANCE_LOW, "Cuando se van a otro equipo"),
+                channel(UPDATE_CHANNEL, "Versiones nuevas", NotificationManager.IMPORTANCE_LOW, "Solo si Android no deja instalarlas sin preguntar"),
             ))
         }
     }

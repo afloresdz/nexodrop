@@ -28,6 +28,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -122,6 +124,10 @@ class Nexo(private val context: Context) {
     suspend fun cancel(transfer: Long) = order("cancel", "transfer" to transfer)
     suspend fun openUrl(device: String, url: String) = order("openUrl", "device" to device, "url" to url)
     suspend fun copyAgain(clip: Long) = order("copyAgain", "clip" to clip)
+    suspend fun setAutoUpdate(on: Boolean) = order("setAutoUpdate", "on" to on)
+    suspend fun setUpdate(stage: Stage, version: String? = null) = order("setUpdate", "stage" to stage.name, "version" to version)
+    suspend fun listUrl(): String? = order("listUrl").jsonPrimitive.contentOrNull
+    suspend fun newer(list: String): Release? = json.decodeFromJsonElement(order("newer", "list" to list))
     suspend fun clearHistory() { order("clearTransfers"); order("clearClips") }
 
     /** Devuelve a cuántos equipos ha llegado. */

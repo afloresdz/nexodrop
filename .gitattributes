@@ -1,0 +1,4 @@
+# En Windows git cambia los saltos de línea, y lo firmado dejaría de cuadrar.
+*.sh text eol=lf
+*.pem text eol=lf
+crates/nexo-core/pruebas/* -text

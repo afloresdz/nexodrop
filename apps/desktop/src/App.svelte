@@ -111,6 +111,8 @@
     return Math.min(1.32, Math.max(.5, Math.min((w - 72) / width, tall)));
   });
 
+  /** Hay una versión nueva que no se va a instalar sola. */
+  const news = $derived(s?.me.update?.stage === "manual" || (s?.me.update?.stage === "ready" && !s.me.update.auto));
   const nameOf = (id: string | null) => (id === s?.me.id ? s?.me.name : s?.devices.find((d) => d.id === id)?.name) ?? "";
   const views: { id: Visibility; icon: string; title: string; note: string }[] = [
     { id: "hidden", icon: "eye-slash", title: "Oculto", note: "Nadie puede encontrar este equipo" },
@@ -160,7 +162,7 @@
         {:else if bridge.demo}<p class="demo">Demo con equipos simulados</p>{/if}
         <div class="right">
           <button class="btn main" onclick={() => (open = { kind: "pair" })}><Icon name="plus" size={14} />Añadir</button>
-          <button class="btn round" aria-label="Ajustes de este equipo" onclick={() => (open = open?.kind === "settings" ? null : { kind: "settings" })}><Icon name="gear-six" size={19} /></button>
+          <button class="btn round" aria-label={news ? "Ajustes de este equipo. Hay una versión nueva" : "Ajustes de este equipo"} onclick={() => (open = open?.kind === "settings" ? null : { kind: "settings" })}><Icon name="gear-six" size={19} />{#if news}<b class="news"></b>{/if}</button>
         </div>
       </header>
 
@@ -210,6 +212,8 @@
 {/if}
 
 <style>
+  .news { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 9px; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+  .btn:has(.news) { position: relative; }
   main { position: relative; height: 100%; overflow: hidden;
     background: radial-gradient(62% 58% at 50% 30%, var(--lit), transparent), linear-gradient(var(--bg) 26%, var(--floor) 45%, var(--bg) 74%); }
   .view { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; transition: padding .42s var(--out); }

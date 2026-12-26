@@ -5,7 +5,7 @@
 set -euo pipefail
 dmg=$1
 aqui=$(cd "$(dirname "$0")" && pwd)
-esperada=$aqui/firma.sha256
+quien_firma=$aqui/firma.pem # la clave pública, que las apps llevan dentro
 app=NexoDrop.app
 tmp=$(mktemp -d)
 llavero=$tmp/firma.keychain-db
@@ -21,7 +21,7 @@ if [ -z "${FIRMA:-}" ]; then
   case "${GITHUB_REF:-}" in
     refs/tags/*)
       # Quien ya tenga la app con la firma fija perdería los permisos.
-      if [ -f "$esperada" ]; then echo "::error::Falta el secreto FIRMA_MAC."; exit 1; fi
+      if grep -q "BEGIN CERTIFICATE" "$quien_firma"; then echo "::error::Falta el secreto FIRMA_MAC."; exit 1; fi
       echo "::warning::Sin FIRMA_MAC, la app de Mac se queda con la firma ad hoc."
       exit 0 ;;
   esac
@@ -42,9 +42,14 @@ $openssl x509 -in "$tmp/cert.pem" -noout -text | grep "Code Signing" > /dev/null
   { echo "::error::Este certificado no es para firmar programas. ¿Es el de Android?"; exit 1; }
 huella=$($openssl x509 -in "$tmp/cert.pem" -outform DER | shasum -a 256 | cut -d' ' -f1)
 sha1=$($openssl x509 -in "$tmp/cert.pem" -outform DER | shasum -a 1 | cut -d' ' -f1)
-if [ -z "$ensayo" ] && [ -f "$esperada" ] && [ "$(tr -d '[:space:]' < "$esperada")" != "$huella" ]; then
-  echo "::error::Esta clave no es la de las versiones anteriores ($huella)."
-  exit 1
+if [ -z "$ensayo" ]; then
+  if ! grep -q "BEGIN CERTIFICATE" "$quien_firma"; then
+    echo "::warning::Falta la clave pública en apps/desktop/firma.pem. Es esta:"
+    cat "$tmp/cert.pem"
+  elif [ "$($openssl x509 -in "$quien_firma")" != "$(cat "$tmp/cert.pem")" ]; then
+    echo "::error::Esta clave no es la de las versiones anteriores ($huella)."
+    exit 1
+  fi
 fi
 
 paso=$($openssl rand -hex 24)

@@ -40,11 +40,14 @@ La huella de la clave está en [`apps/android/firma.sha256`](../apps/android/fir
 apksigner verify --print-certs NexoDrop-Android.apk
 ```
 
-## Mac
+## Mac y actualizaciones
 
 macOS recuerda a qué app has dado cada permiso por su firma. Sin una fija, cada versión es para él otra app, y al actualizar deja de
 aplicarle «Red local» y el cortafuegos. Esta clave la hace uno mismo: no es de Apple, así que la primera vez hay que seguir pulsando
-«Abrir igualmente». Si se pierde, basta con crear otra y volver a dar los permisos una vez.
+«Abrir igualmente».
+
+Con la misma clave se firma la lista de versiones que miran las apps de Mac, Windows y Android para actualizarse solas. Si se pierde,
+hay que crear otra, y todos tendrán que instalar a mano la siguiente versión y volver a dar los permisos en el Mac.
 
 ### Crear la del Mac, una sola vez
 
@@ -58,8 +61,12 @@ Guarda `nexodrop-firma-mac.pem` en tu gestor de contraseñas. Si el archivo ya e
 
 ### Dar a GitHub la del Mac
 
-Como la de Android, con dos cambios: se copia con `pbcopy < ~/nexodrop-firma-mac.pem` y el secreto se llama `FIRMA_MAC`. Para
-probarla sin publicar nada: Actions → Instaladores → Run workflow → `firma-mac`.
+1. Como la de Android, con dos cambios: se copia con `pbcopy < ~/nexodrop-firma-mac.pem` y el secreto se llama `FIRMA_MAC`.
+2. Actions → Instaladores → Run workflow → `firma-mac`. Prueba la firma sin publicar nada y enseña la clave pública.
+3. Esa clave pública se guarda en [`apps/desktop/firma.pem`](../apps/desktop/firma.pem). Las apps la llevan dentro para saber de quién
+   fiarse. Mientras esté vacío, no se actualizan solas.
+
+Con eso, no se publica nada firmado con otra clave.
 
 ### Comprobar la del Mac
 

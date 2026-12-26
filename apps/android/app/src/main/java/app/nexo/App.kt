@@ -7,12 +7,14 @@ import android.os.SystemClock
 import app.nexo.engine.Nexo
 import app.nexo.system.NexoService
 import app.nexo.system.Notices
+import app.nexo.system.Updates
 
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Notices.channels(this)
         nexo = Nexo(this)
+        updates = Updates(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: Activity) {
                 // Cada vez que se vuelve, no solo al abrir: el motor puede haberse parado mientras tanto.
@@ -39,6 +41,8 @@ class App : Application() {
 
         /** El motor es uno por proceso: lo comparten la pantalla, el servicio y Compartir. */
         lateinit var nexo: Nexo
+            private set
+        lateinit var updates: Updates
             private set
     }
 }

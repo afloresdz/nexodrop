@@ -3,7 +3,9 @@
 //! El motor vive en este proceso; la ventana se destruye al cerrarla para no gastar
 //! memoria mientras NexoDrop trabaja en segundo plano.
 
-use std::{net::SocketAddr, path::PathBuf, time::Duration};
+mod update;
+
+use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use nexo_core::{DeviceId, DevicePrefs, Event, Nexo, Options, PromptKind, Snapshot, Visibility};
 use tauri::{
@@ -17,6 +19,7 @@ use tauri::{
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
+use update::Updates;
 
 type Res<T = ()> = Result<T, String>;
 
@@ -119,6 +122,21 @@ fn set_clipboard(nexo: State<'_, Nexo>, on: bool) {
 #[tauri::command]
 fn set_follow_audio(nexo: State<'_, Nexo>, on: bool) {
     nexo.set_follow_audio(on);
+}
+
+#[tauri::command]
+fn set_auto_update(nexo: State<'_, Nexo>, on: bool) {
+    nexo.set_auto_update(on);
+}
+
+#[tauri::command]
+fn look_for_update(updates: State<'_, Arc<Updates>>) {
+    updates.look();
+}
+
+#[tauri::command]
+async fn update_now(app: AppHandle, nexo: State<'_, Nexo>, updates: State<'_, Arc<Updates>>) -> Res {
+    update::go(&app, &nexo, &updates).await
 }
 
 #[tauri::command]
@@ -383,7 +401,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             snapshot, send, pick_and_send, pick_downloads, cancel, reveal, clear_transfers, answer, pair,
             pair_address, forget, set_name, set_visibility, set_clipboard, set_follow_audio, set_prefs,
-            set_look, set_headset_look, move_headset, copy_again, clear_clips, clip_image, open_url, addresses
+            set_look, set_headset_look, move_headset, copy_again, clear_clips, clip_image, open_url, addresses,
+            set_auto_update, look_for_update, update_now
         ])
         .setup(move |app| {
             let paths = app.path();
@@ -403,7 +422,8 @@ fn main() {
             app.manage(nexo.clone());
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(feed_window(handle.clone(), nexo.clone()));
-            tauri::async_runtime::spawn(feed_system(handle.clone(), nexo));
+            tauri::async_runtime::spawn(feed_system(handle.clone(), nexo.clone()));
+            update::start(&handle, &nexo);
             if let Err(e) = tray(&handle) {
                 tracing::warn!("sin icono en la bandeja: {e}");
             }

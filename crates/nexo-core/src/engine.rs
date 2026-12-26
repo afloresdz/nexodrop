@@ -145,6 +145,8 @@ pub(crate) struct State {
     pub incoming: HashMap<(DeviceId, u64), Arc<Incoming>>,
     /// Quién no dejó entrar por TCP, y cuándo.
     pub shut: HashMap<DeviceId, Instant>,
+    /// Lo cuenta quien instala las versiones nuevas; si nadie se encarga, no hay nada.
+    update: Option<(UpdateStage, Option<String>)>,
 }
 
 pub(crate) struct Nearby {
@@ -243,6 +245,7 @@ impl Nexo {
                 moving: None,
                 transfers: Vec::new(),
                 shut: HashMap::new(),
+                update: None,
                 incoming: HashMap::new(),
             }),
             changed: watch::channel(0).0,
@@ -356,6 +359,7 @@ impl Nexo {
                 // Si aun así están todos conectados, no hay nada que arreglar.
                 lan_hidden: s.lan_hidden && !s.settings.trusted.keys().any(|id| s.close_by(*id))
                     && (s.settings.trusted.is_empty() || s.settings.trusted.keys().any(|id| s.link(*id).is_none())),
+                update: s.update.clone().map(|(stage, version)| UpdateView { auto: s.settings.auto_update, stage, version }),
             },
             devices,
             headsets: s.headset_views(me),
@@ -404,6 +408,23 @@ impl Nexo {
     pub fn set_follow_audio(&self, on: bool) {
         self.state().settings.follow_audio = on;
         self.save();
+    }
+
+    pub fn set_auto_update(&self, on: bool) {
+        self.state().settings.auto_update = on;
+        self.save();
+    }
+
+    /// Lo llama quien baja e instala las versiones nuevas, para que se vea por dónde va.
+    pub fn set_update(&self, stage: UpdateStage, version: Option<String>) {
+        self.state().update = Some((stage, version));
+        self.touch();
+    }
+
+    /// Hay algo a medias que se perdería al cerrar.
+    pub fn busy(&self) -> bool {
+        let s = self.state();
+        !s.prompts.is_empty() || s.moving.is_some() || s.transfers.iter().any(|t| !t.state.finished())
     }
 
     pub fn set_prefs(&self, id: DeviceId, prefs: DevicePrefs) -> Result<()> {

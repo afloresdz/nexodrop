@@ -11,6 +11,14 @@ export interface Me {
   family: boolean;
   /** Una VPN de este equipo no deja pasar la red local. */
   lanHidden: boolean;
+  /** Cómo va lo de actualizarse, si esta copia puede. */
+  update: Update | null;
+}
+export interface Update {
+  auto: boolean;
+  /** `idle`: aún no se sabe. `ready`: bajada, falta cambiarla. `manual`: aquí la instala la persona. */
+  stage: "idle" | "latest" | "busy" | "ready" | "manual";
+  version: string | null;
 }
 export type Via = "tailscale" | "vpn" | "internet";
 export interface Device {
@@ -82,4 +90,8 @@ export interface Bridge {
   clipImage(clip: number): Promise<string | null>;
   openUrl(device: string, url: string): Promise<void>;
   addresses(): Promise<string[]>;
+  setAutoUpdate(on: boolean): Promise<void>;
+  lookForUpdate(): Promise<void>;
+  /** Cierra la app y abre la nueva o, si aquí no se puede, lleva a la descarga. */
+  updateNow(): Promise<void>;
 }

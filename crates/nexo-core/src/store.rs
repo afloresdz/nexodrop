@@ -68,6 +68,9 @@ pub(crate) struct Settings {
     pub clipboard: bool,
     #[serde(default = "yes")]
     pub follow_audio: bool,
+    /// Instalar sola las versiones nuevas.
+    #[serde(default = "yes")]
+    pub auto_update: bool,
     /// Aspecto elegido para este equipo; sin elegir, el que se detecte.
     #[serde(default)]
     pub look: Option<String>,
@@ -106,6 +109,7 @@ impl Settings {
             visibility: Visibility::Trusted,
             clipboard: true,
             follow_audio: true,
+            auto_update: true,
             look: None,
             headset_looks: BTreeMap::new(),
             trusted: BTreeMap::new(),

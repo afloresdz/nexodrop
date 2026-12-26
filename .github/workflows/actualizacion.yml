@@ -1,0 +1,60 @@
+name: Actualización
+
+# A mano. Comprueba en cada sistema que la app se actualiza sola: instala esta versión, publica en la propia máquina una 9.9.9 y
+# espera a que se cambie. Usa una clave de usar y tirar; lo único distinto de la app de verdad es dónde busca y de quién se fía.
+on:
+  workflow_dispatch:
+    inputs:
+      sistema:
+        type: choice
+        options: [todos, mac, windows, android]
+
+permissions:
+  contents: read
+
+jobs:
+  preparar:
+    runs-on: ubuntu-latest
+    outputs:
+      donde: ${{ steps.donde.outputs.donde }}
+    steps:
+      - id: donde
+        run: |
+          case "$QUE" in
+            mac) o='["macos-latest"]' ;; windows) o='["windows-latest"]' ;; android) o='["ubuntu-latest"]' ;;
+            *) o='["macos-latest","windows-latest","ubuntu-latest"]' ;;
+          esac
+          echo "donde=$o" >> "$GITHUB_OUTPUT"
+        env:
+          QUE: ${{ inputs.sistema }}
+
+  probar:
+    needs: preparar
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.preparar.outputs.donde) }}
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        if: runner.os != 'Linux'
+        with:
+          node-version: 22
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - if: runner.os == 'Linux'
+        run: |
+          rustup target add x86_64-linux-android
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;30.0.16248370" "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64" > /dev/null
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - if: runner.os != 'Linux'
+        run: npm ci
+        working-directory: apps/desktop
+      - run: bash .github/probar-actualizacion.sh compilar
+      - run: bash .github/probar-actualizacion.sh actualizar

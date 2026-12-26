@@ -45,11 +45,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.Composable
@@ -122,6 +124,11 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         wanted = intent.getStringExtra("device") ?: wanted
     }
+
+    companion object {
+        /** En lugar de un equipo: los ajustes de este móvil. */
+        const val SETTINGS = "ajustes"
+    }
 }
 
 @SuppressLint("BatteryLife") // Se pide solo si la persona pulsa el botón que lo explica.
@@ -144,6 +151,7 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
     LifecycleResumeEffect(Unit) { resumed++; onPauseOrDispose { } }
 
     LaunchedEffect(wanted, items.size) {
+        if (wanted == MainActivity.SETTINGS) { sheet = s.me.id; seen(); return@LaunchedEffect }
         val i = items.indexOfFirst { it.key == wanted }
         if (i >= 0) { pager.scrollToPage(i); seen() }
     }
@@ -171,6 +179,7 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
     val notify = rememberLauncherForActivityResult(RequestPermission()) { adding = true }
     val bluetooth = rememberLauncherForActivityResult(RequestPermission()) { ok -> if (!ok) act.say("Sin ese permiso no se pueden mover los cascos", true); resumed++ }
     val battery = rememberLauncherForActivityResult(StartActivityForResult()) { resumed++ }
+    val install = rememberLauncherForActivityResult(StartActivityForResult()) { resumed++; act.run { App.updates.permissionChanged() } }
 
     fun add() {
         // Se pide ahora porque es cuando se entiende: hará falta para avisar de lo que llegue.
@@ -193,7 +202,7 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
         LaunchedEffect(resumed, s.transfers.size, s.clips.size) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
 
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = insets.calculateTopPadding(), bottom = insets.calculateBottomPadding() + 24.dp)) {
-            item("arriba") { TopBar(s.me.visibility, act, if (s.devices.isEmpty()) null else ::add) { sheet = s.me.id } }
+            item("arriba") { TopBar(s.me.visibility, act, s.me.update?.waits == true, if (s.devices.isEmpty()) null else ::add) { sheet = s.me.id } }
             if (s.me.lanHidden) item("vpn") {
                 Row(
                     Modifier.padding(horizontal = side, vertical = 6.dp).fillMaxWidth().background(C.fill, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -242,7 +251,8 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
             sheet == s.me.id -> {
                 val unlimited = remember(resumed) { context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) }
                 SettingsSheet(s.me, act, { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) bluetooth.launch(BLUETOOTH_CONNECT) },
-                    { battery.launch(Intent(SystemSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())) }, unlimited, close)
+                    { battery.launch(Intent(SystemSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())) }, unlimited,
+                    { install.launch(Intent(SystemSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())) }, remember(resumed) { App.updates.allowed }, close)
             }
         }
         AnimatedVisibility(adding, Modifier.fillMaxSize(), slideInVertically { it / 3 } + fadeIn(), slideOutVertically { it / 3 } + fadeOut()) { AddScreen(s, act) { adding = false } }
@@ -277,7 +287,7 @@ private enum class Seen(val v: Visibility, val icon: Int, val title: String, val
 }
 
 @Composable
-private fun TopBar(v: Visibility, act: Act, add: (() -> Unit)?, settings: () -> Unit) {
+private fun TopBar(v: Visibility, act: Act, news: Boolean, add: (() -> Unit)?, settings: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val seen = Seen.entries.first { it.v == v }
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -292,7 +302,10 @@ private fun TopBar(v: Visibility, act: Act, add: (() -> Unit)?, settings: () -> 
             }
         }
         if (add != null) Pill("Añadir", icon = R.drawable.ic_plus, tone = Tone.main, onClick = add)
-        RoundButton(R.drawable.ic_gear_six, "Ajustes de este móvil", onClick = settings)
+        Box {
+            RoundButton(R.drawable.ic_gear_six, if (news) "Ajustes de este móvil. Hay una versión nueva" else "Ajustes de este móvil", onClick = settings)
+            if (news) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(10.dp).background(C.accent, CircleShape))
+        }
     }
 }
 

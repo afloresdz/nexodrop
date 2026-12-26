@@ -14,6 +14,7 @@ export function demoBridge(): Bridge {
     me: {
       id: "a1mac", name: "MacBook Pro", platform: "macos", form: "laptop", look: "macbook-pro", customLook: false, battery: 82, charging: false,
       visibility: "trusted", clipboard: true, followAudio: true, downloads: "~/Descargas", port: 47821, hasAudio: true, family: true, lanHidden: false,
+      update: { auto: true, stage: "latest", version: null },
     },
     devices: [
       { id: "b2pc", name: "Torre", platform: "windows", form: "desktop", look: "torre-pecera", customLook: false, battery: null, charging: false, trusted: true, family: true, online: true, via: null, prefs },
@@ -33,12 +34,14 @@ export function demoBridge(): Bridge {
     ],
     prompts: [],
   };
-  // Escenas sueltas para diseñar y revisar: #vacio, #pide, #perdida, #sin-conexion, #fuera, #vpn. Y #readme, solo con lo que ya funciona.
+  // Escenas sueltas para diseñar y revisar: #vacio, #pide, #perdida, #sin-conexion, #fuera, #vpn, #nueva, #a-mano. Y #readme, solo con lo que ya funciona.
   if (location.hash === "#readme") Object.assign(s.devices[2]!, { name: "Galaxy S25", platform: "android", look: "galaxy-s", prefs });
   if (location.hash === "#vacio") Object.assign(s, { devices: [], headsets: [], clips: [], transfers: [] });
   if (location.hash === "#sin-conexion") s.devices.forEach((d, i) => (d.online = i === 0));
   if (location.hash === "#fuera") { s.devices[0]!.via = "tailscale"; s.devices[1]!.via = "vpn"; }
   if (location.hash === "#vpn") { s.me.lanHidden = true; s.devices.forEach((d) => (d.online = false)); s.transfers.shift(); }
+  if (location.hash === "#nueva") s.me.update = { auto: true, stage: "ready", version: "0.2.0" };
+  if (location.hash === "#a-mano") s.me.update = { auto: true, stage: "manual", version: "0.2.0" };
   if (location.hash === "#perdida") Object.assign(s.transfers[0]!, { state: "failed", error: "conexión perdida. Acerca los equipos y vuelve a intentarlo" });
   if (location.hash === "#pide") s.prompts.push({
     id: 90, device: "g8win", deviceName: "Portátil de Lucía", platform: "windows", form: "laptop", look: "", trusted: false,
@@ -166,5 +169,13 @@ export function demoBridge(): Bridge {
     async clipImage() { return picture("fondo-5"); },
     async openUrl() { await wait(200); },
     async addresses() { return ["192.168.1.24:47821"]; },
+    async setAutoUpdate(on) { s.me.update!.auto = on; push(); },
+    async lookForUpdate() {
+      const u = s.me.update!;
+      u.stage = "busy"; push();
+      await wait(900);
+      u.stage = "latest"; push();
+    },
+    async updateNow() { await wait(200); },
   };
 }

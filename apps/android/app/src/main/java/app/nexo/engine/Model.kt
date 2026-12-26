@@ -15,6 +15,9 @@ data class Snapshot(
     val clips: List<Clip> = emptyList(),
     val prompts: List<Prompt> = emptyList(),
 ) {
+    /** Hay algo a medias que se perdería al cerrar. */
+    val busy get() = prompts.isNotEmpty() || headsets.any { it.moving } || transfers.any { it.live }
+
     fun nameOf(id: String?) = if (id == me.id) me.name else devices.find { it.id == id }?.name.orEmpty()
 }
 
@@ -37,7 +40,22 @@ data class Me(
     val family: Boolean = false,
     /** Una VPN de este móvil no deja pasar la red local. */
     val lanHidden: Boolean = false,
+    /** Cómo va lo de actualizarse, si esta copia puede. */
+    val update: Update? = null,
 ) : Drawn { override val key get() = id }
+
+/** [idle]: aún no se sabe. [ready]: bajada, y se instala sin preguntar. [manual]: la persona tiene que confirmarla. */
+enum class Stage { idle, latest, busy, ready, manual }
+
+@Immutable @Serializable
+data class Update(val auto: Boolean = true, val stage: Stage = Stage.idle, val version: String? = null) {
+    /** Hay una versión nueva que no se va a instalar sola. */
+    val waits get() = stage == Stage.manual || (stage == Stage.ready && !auto)
+}
+
+/** Una versión publicada: auténtica y más nueva que esta. */
+@Serializable
+data class Release(val version: String, val url: String, val size: Long, val sha256: String)
 
 /** Por dónde va una conexión que no es la red local. */
 enum class Via(val label: String) { tailscale("Por Tailscale"), vpn("Por VPN"), internet("Por internet") }

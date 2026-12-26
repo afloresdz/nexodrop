@@ -108,6 +108,13 @@ fn a_phone_does_everything_with_json_orders() {
     until("avisa del enlace", || there.events.lock().unwrap().iter().any(|e| e["url"] == "https://ejemplo.es"));
     assert!(order(&a, json!({ "do": "openUrl", "device": to, "url": "file:///etc/passwd" })).is_err());
     assert!(a.call(r#"{"do":"inventada"}"#).is_err());
+
+    // Las actualizaciones las lleva la app; el motor comprueba y lo enseña.
+    assert_eq!(state(&a)["me"]["update"], Value::Null);
+    order(&a, json!({"do": "setUpdate", "stage": "manual", "version": "9.9.9"})).unwrap();
+    order(&a, json!({"do": "setAutoUpdate", "on": false})).unwrap();
+    assert_eq!(state(&a)["me"]["update"], json!({"auto": false, "stage": "manual", "version": "9.9.9"}));
+    assert!(order(&a, json!({"do": "newer", "list": "00\n{\"app\":\"NexoDrop\",\"version\":\"9.9.9\",\"files\":{}}"})).is_err());
     assert!(a.share_image(b"no es un png".to_vec(), None).is_err());
     a.stop();
     b.stop();

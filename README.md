@@ -100,6 +100,8 @@ El iPhone llegará más adelante. [Aquí está lo que permite cada sistema](docs
 - **Si pierdes uno, fuera de todos.** Al quitar un equipo de los tuyos, los demás dejan de confiar en él. El que esté apagado se
   entera al volver.
 - **Comprobado al llegar.** Cada archivo se verifica entero antes de aparecer en tu carpeta, y nunca sobrescribe otro.
+- **Se actualiza sola, y solo con lo firmado.** Unas cuatro veces al día pregunta a GitHub si hay versión nueva, y la instala cuando
+  no la estás usando. Se puede apagar en Ajustes.
 - **Las contraseñas no salen.** Lo que tu gestor marca como secreto no se copia a los demás.
 
 El protocolo, paso a paso, en [Arquitectura](docs/ARQUITECTURA.md#protocolo).

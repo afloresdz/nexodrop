@@ -36,6 +36,8 @@ pub enum Error {
     Audio(String),
     #[error("red: {0}")]
     Net(String),
+    #[error("actualización: {0}")]
+    Update(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

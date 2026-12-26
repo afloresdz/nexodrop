@@ -43,6 +43,9 @@ async function tauriBridge(): Promise<Bridge> {
     copyAgain: (clip) => call("copy_again")({ clip }),
     clearClips: () => call("clear_clips")(),
     openUrl: (device, url) => call("open_url")({ device, url }),
+    setAutoUpdate: (on) => call("set_auto_update")({ on }),
+    lookForUpdate: () => call("look_for_update")(),
+    updateNow: () => call("update_now")(),
     addresses: () => invoke<string[]>("addresses"),
     async clipImage(clip) {
       const png = await invoke<ArrayBuffer>("clip_image", { clip });

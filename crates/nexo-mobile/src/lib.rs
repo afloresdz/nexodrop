@@ -8,7 +8,7 @@ use std::{fs::File, io, path::PathBuf, sync::Arc, time::Duration};
 
 use nexo_core::{
     AudioRouter, ClipContent, ClipRead, Clipboard, DeviceId, DevicePrefs, Event, Form, Headset, Host, Nexo, Options,
-    PromptKind, Shared, Visibility, normalize_address,
+    PromptKind, Shared, UpdateStage, Visibility, normalize_address, update,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -86,6 +86,13 @@ enum Order {
     ClearClips,
     /// El móvil ha cambiado de red o se ha encendido la pantalla.
     NetworkChanged,
+    SetAutoUpdate { on: bool },
+    /// Por dónde va la actualización, que en Android la baja y la instala la app.
+    SetUpdate { stage: UpdateStage, version: Option<String> },
+    /// De dónde se baja la lista de versiones; nada si esta copia no se actualiza sola.
+    ListUrl,
+    /// La versión que anuncia esa lista, si es auténtica y más nueva.
+    Newer { list: String },
 }
 
 pub struct Engine {
@@ -177,6 +184,10 @@ impl Engine {
             Order::CopyAgain { clip } => n.copy_again(clip),
             Order::ClearClips => n.clear_clips(),
             Order::NetworkChanged => n.network_changed(),
+            Order::SetAutoUpdate { on } => n.set_auto_update(on),
+            Order::SetUpdate { stage, version } => n.set_update(stage, version),
+            Order::ListUrl => return Ok(json!(update::possible().then(update::list_url))),
+            Order::Newer { list } => return update::newer(list.as_bytes(), "NexoDrop-Android.apk").map(|r| json!(r)).map_err(text),
         }
         Ok(Value::Null)
     }

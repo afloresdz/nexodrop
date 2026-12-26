@@ -118,6 +118,26 @@ nunca se sobrescribe nada. Los enlaces solo pueden ser `http` o `https`.
 - Lo recibido va a `Download/NexoDrop`, sin pedir permiso de almacenamiento.
 - Los cascos usan por reflexión métodos que no son API pública. Si el fabricante los quita, la app lo dice y sigue sin ellos.
 
+## Actualizaciones
+
+Junto a los instaladores se publica `NexoDrop-version.txt`: la versión y la huella SHA-256 de cada archivo, firmadas con la clave de
+[FIRMA.md](FIRMA.md). La app la pide veinte segundos después de arrancar y cada seis horas. `update.rs`, en `nexo-core`, decide si es
+auténtica y más nueva; bajarla e instalarla es cosa de cada sistema.
+
+- **Quien solo controle la descarga no puede colar nada**: sin la clave no hay lista válida, y lo que no coincida con la huella se
+  tira. Tampoco vale volver a una versión anterior.
+- **Se instala cuando no se usa**: sin ventana abierta, ni envíos, ni preguntas pendientes. En Ajustes hay un botón para no esperar, y
+  un interruptor para que no lo haga sola.
+- **Mac.** Saca la app del `.dmg`, la deja al lado y las intercambia de golpe, así que nunca falta ninguna. Si macOS no lo permite, o
+  se abrió desde el propio `.dmg`, Ajustes lleva a la descarga.
+- **Windows.** Lanza el instalador en silencio, que cierra la app, la cambia y la vuelve a abrir.
+- **Android.** Se la da al sistema, que además exige que lleve la misma firma que la instalada. Desde Android 12 no pregunta si la
+  persona ha permitido a NexoDrop instalar apps; si no, avisa y se confirma con un toque. Espera a que lleve tres minutos sin usarse, y
+  con datos móviles no baja nada sola.
+
+`Actualización`, en Actions, lo comprueba de verdad en los tres: instala una versión, publica otra en la propia máquina y espera a que
+se cambie.
+
 ## Imágenes de la interfaz
 
 Cada aparato se dibuja como es: 83 modelos propios de portátiles, torres, consolas, móviles, tabletas y cascos, inspirados

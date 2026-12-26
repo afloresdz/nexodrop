@@ -22,6 +22,7 @@ mod snapshot;
 mod store;
 mod transfer;
 mod transport;
+pub mod update;
 
 #[cfg(test)]
 mod tests;

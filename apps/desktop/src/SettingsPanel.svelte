@@ -15,6 +15,16 @@
     id: me.id, shelves: devices, value: drawing(me), custom: me.customLook, note: "Así lo verán también tus otros equipos.",
     pick: (look: string | null) => void run(bridge.setLook(me.id, look)),
   });
+  // «Buscar» siempre contesta algo, también si no hay internet.
+  let asked = $state(false);
+  const news = $derived.by(() => {
+    const u = me.update;
+    if (!u) return null;
+    if (u.stage === "manual") return { note: `Hay una más nueva, la ${u.version}`, go: "Descargar", act: () => run(bridge.updateNow()) };
+    if (u.stage === "ready") return { note: `La ${u.version} está lista${u.auto ? " y se instalará al cerrar la ventana" : ""}`, go: "Actualizar", act: () => run(bridge.updateNow()) };
+    const note = u.stage === "busy" ? "Buscando otra más nueva" : u.stage === "latest" ? "Es la última" : asked ? "No se ha podido comprobar" : "";
+    return { note, go: "", act: () => { asked = true; void run(bridge.lookForUpdate()); } };
+  });
   const rename = (e: Event) => run(bridge.setName((e.currentTarget as HTMLInputElement).value));
 </script>
 
@@ -32,21 +42,33 @@
     <span>Guardar lo recibido en<strong class="cut" title={me.downloads}>{me.downloads}</strong></span>
     <Icon name="caret-right" size={13} />
   </button>
+  {#if me.update && news}
+    <div class="group">
+      <Switch label="Actualizarse sola" note="Mira en GitHub si hay una versión nueva y la instala cuando no la estés usando" on={me.update.auto} set={(v) => run(bridge.setAutoUpdate(v))} />
+      <div class="row now">
+        <span class="num"><strong>Versión {version}</strong><span class="soft" role="status">{news.note}</span></span>
+        <button class={["btn", { main: news.go }]} disabled={me.update.stage === "busy"} onclick={news.act}>{news.go || "Buscar"}</button>
+      </div>
+    </div>
+  {/if}
   {#if me.family}
     <Sure label="Desvincular este equipo" yes="Sí, desvincularlo de todos" act={() => { void run(bridge.forget(me.id)); close(); }} />
   {/if}
   <section aria-label="Acerca de NexoDrop">
     <Logo />
-    <span class="soft num">Versión {version}</span>
+    {#if !news}<span class="soft num">Versión {version}</span>{/if}
   </section>
 </Panel>
 
 <style>
   label { display: grid; gap: 7px; font-size: 14px; color: var(--soft); flex: none; }
-  section { --logo: 22px; flex: none; display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding: 0 8px; }
+  section { --logo: 22px; flex: none; display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding: 0 8px; min-height: 22px; }
   .field { font-size: 16px; color: var(--ink); }
   .dir { display: grid !important; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 11px 14px; text-align: left; }
   .dir:hover { background: var(--fill2) !important; }
   .dir span { display: grid; font-size: 14px; color: var(--soft); }
+  .now { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 14px; box-shadow: 0 -.5px 0 var(--line); }
+  .now > span { display: grid; gap: 1px; }
+  .now .soft { font-size: 14px; line-height: 1.35; }
   strong { font-size: 14px; font-weight: 600; color: var(--ink); }
 </style>
