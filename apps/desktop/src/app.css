@@ -79,7 +79,7 @@ img { display: block; }
 .figure .sub { display: flex; align-items: center; gap: 9px; max-width: 100%; color: var(--soft); font-size: 14px; white-space: nowrap; }
 .figure.row:focus-visible { outline-offset: 10px; }
 .figure.row .cap { position: absolute; top: 100%; left: 50%; translate: -50% 0; width: calc(100% + var(--gap) - 10px); margin-top: 18px; justify-items: center; }
-.figure.grid { display: grid; grid-template-rows: calc(118px * var(--z)) auto; justify-items: center; align-items: end; gap: 15px; padding: 20px 8px 15px; border-radius: 22px; background: linear-gradient(var(--card) 38%, var(--ground)); box-shadow: var(--lift); }
+.figure.grid { display: grid; grid-template-rows: calc(118px * var(--z)) auto; justify-items: center; align-items: end; gap: 15px; padding: 20px 8px 15px; border-radius: 22px; }
 .figure.grid .cap { width: 100%; justify-items: center; }
 .figure.grid .sub { gap: 7px; }
 .figure.list { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 16px; min-height: 68px; padding: 8px 16px 8px 18px; border-radius: 0; text-align: left; }
@@ -87,8 +87,15 @@ img { display: block; }
 .figure.list:focus-visible { outline-offset: -3px; }
 .figure.list .body { justify-self: center; }
 
-/* Al cambiar de vista, los aparatos viajan y lo demás se funde. */
-::view-transition-group(*) { animation-duration: .46s; animation-timing-function: cubic-bezier(.32, .72, 0, 1); }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: .22s; }
+/* Las fichas y la lista se pintan debajo de todos los aparatos, para que al cambiar de vista ninguna tape al que pasa. */
+.figure.grid::before, .list .items::before { content: ""; position: absolute; z-index: -1; inset: 0; }
+.figure.grid::before { border-radius: 22px; background: linear-gradient(var(--card) 38%, var(--ground)); box-shadow: var(--lift); }
+/* Los aparatos viajan y lo demás aparece poco a poco. */
+.figure.row .cap { animation: row .4s; }
+.figure.grid .cap, .figure.grid::before { animation: grid .4s; }
+.figure.list .cap, .figure.list + .btn, .list .items::before { animation: list .4s; }
+@keyframes row { from { opacity: 0; } }
+@keyframes grid { from { opacity: 0; } }
+@keyframes list { from { opacity: 0; } }
 @media (pointer: coarse) { .btn { min-height: 44px; } .btn.round { width: 44px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

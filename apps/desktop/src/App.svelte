@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { flushSync } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { prefersReducedMotion } from "svelte/motion";
   import { MediaQuery } from "svelte/reactivity";
@@ -88,24 +87,9 @@
     { id: "row", icon: "devices", title: "En fila" }, { id: "grid", icon: "squares-four", title: "En cuadrícula" }, { id: "list", icon: "list-bullets", title: "En lista" },
   ];
   let look = $state<View>(looks.find((l) => l.id === localStorage.getItem("vista"))?.id ?? "row");
-  /** Cada aparato viaja de su sitio en una vista al que tiene en la otra. */
   function show(next: View) {
     localStorage.setItem("vista", next);
-    const change = () => flushSync(() => (look = next));
-    if (!document.startViewTransition || prefersReducedMotion.current) return change();
-    const all = [...document.querySelectorAll<HTMLElement>(".slot")];
-    // Solo los que se ven: los demás saldrían volando por encima del resto de la ventana.
-    const tag = () => {
-      const s = document.querySelector(".stage")!.getBoundingClientRect(), bottom = Math.min(s.bottom, innerHeight);
-      all.forEach((el, i) => {
-        const r = el.getBoundingClientRect();
-        el.querySelector<HTMLElement>(".body")!.style.viewTransitionName = r.top < bottom && r.bottom > s.top && r.left < s.right && r.right > s.left ? `equipo-${i}` : "";
-      });
-    };
-    tag();
-    void document.startViewTransition(() => { change(); tag(); }).finished.then(() => {
-      for (const el of all) el.querySelector<HTMLElement>(".body")?.style.removeProperty("view-transition-name");
-    });
+    look = next;
   }
 
   /** Hay una versión nueva que no se va a instalar sola. */

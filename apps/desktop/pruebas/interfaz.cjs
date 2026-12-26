@@ -36,7 +36,8 @@ const drag = (p, type, x, y) => p.evaluate(([type, x, y]) => {
 
 async function moving(b, w, h) {
   const p = await open(b, "muchos", w, h);
-  const next = p.getByRole("button", { name: "Más equipos" }), back = p.getByRole("button", { name: "Equipos anteriores" });
+  // Al irse, la flecha queda «inert» mientras se apaga.
+  const next = p.locator('[aria-label="Más equipos"]:not([inert])'), back = p.locator('[aria-label="Equipos anteriores"]:not([inert])');
   ok(`${w}: al principio solo se puede ir a la derecha`, (await next.isVisible()) && !(await back.isVisible()));
   let steps = 0;
   while ((await next.isVisible()) && steps < 20) { await next.click(); await p.waitForTimeout(700); steps++; }
@@ -99,9 +100,12 @@ async function follow(b) {
 async function looks(b) {
   const p = await open(b, "muchos", 1080, 720);
   for (const [name, view] of [["En cuadrícula", "grid"], ["En lista", "list"], ["En fila", "row"], ["En lista", "list"]]) {
-    await p.getByRole("radio", { name }).click(); await p.waitForTimeout(1200);
-    ok(`cambia a ${view}`, (await p.locator(`.stage.${view}`).count()) === 1 && !(await p.locator('.body[style*="view-transition"]').count()));
+    await p.getByRole("radio", { name }).click();
+    ok(`cambia a ${view}`, await soon(async () => (await p.locator(`.stage.${view}`).count()) === 1));
   }
+  // Sin esperar a que acabe cada viaje.
+  for (const name of ["En fila", "En cuadrícula", "En fila", "En lista"]) { await p.getByRole("radio", { name }).click({ force: true }); await p.waitForTimeout(90); }
+  ok("cambiar deprisa acaba en la última", (await soon(async () => (await p.locator(".stage.list").count()) === 1)));
   await p.reload(); await p.waitForTimeout(900);
   ok("la vista se recuerda", (await p.locator(".stage.list").count()) === 1);
   await p.getByRole("button", { name: "Enviar archivos a Pixel 10" }).click(); await p.waitForTimeout(700);

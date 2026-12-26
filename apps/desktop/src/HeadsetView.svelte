@@ -56,7 +56,7 @@
   .held .body { scale: .82; rotate: -8deg; translate: 0 -18px; }
   .cap { transition: opacity .2s; }
   .held .cap { opacity: 0; }
-  .grid.held, .list.held { background: none; box-shadow: none; }
+  .grid.held::before { opacity: 0; }
   .idle .body { opacity: .45; }
   .moving .body { animation: float .7s ease-in-out infinite alternate; }
   @keyframes float { from { translate: 0 0; } to { translate: 0 -14px; rotate: 3deg; } }

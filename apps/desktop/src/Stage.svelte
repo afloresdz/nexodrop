@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from "svelte";
   import { flip } from "svelte/animate";
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { prefersReducedMotion } from "svelte/motion";
@@ -144,6 +145,28 @@
     const t = setTimeout(() => center(stage.querySelector<HTMLElement>(`[data-key="${CSS.escape(chosen)}"]`) ?? undefined), 460);
     return () => clearTimeout(t);
   });
+  /** Al cambiar de vista, cada aparato viaja de su sitio en una al que tiene en la otra. Si no se veía, aparece. */
+  let before = new Map<string, DOMRect>();
+  const bodies = () => slots().map((el) => [el.dataset.key!, el.querySelector<HTMLElement>(".body")!] as const);
+  $effect.pre(() => {
+    void view;
+    if (stage) before = new Map(bodies().map(([key, el]) => [key, el.getBoundingClientRect()]));
+  });
+  $effect(() => {
+    void view;
+    untrack(() => {
+      if (!before.size || prefersReducedMotion.current) return;
+      for (const [, el] of bodies()) for (const a of el.getAnimations()) if (a.id === "viaje") a.cancel();
+      // Primero se mide todo y luego se mueve: intercalarlo obligaría a recolocar la ventana con cada uno.
+      const trips = bodies().map(([key, el]) => ({ el, from: before.get(key), to: el.getBoundingClientRect() }));
+      for (const { el, from, to } of trips) {
+        const seen = from && from.right > 0 && from.left < innerWidth && from.bottom > 0 && from.top < innerHeight;
+        const away = seen ? { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})` } : { opacity: 0 };
+        const still = { transformOrigin: "0 0", zIndex: 5 };
+        el.animate([{ ...still, ...away }, { ...still, ...(seen ? { transform: "none" } : { opacity: 1 }) }], { id: "viaje", duration: 460, easing: "cubic-bezier(.32, .72, 0, 1)" });
+      }
+    });
+  });
   const ms = (n: number) => (prefersReducedMotion.current ? 0 : n);
   /** Tamaño de cada dibujo en las fichas y en la lista. En la fila manda el ancho. */
   const sized = (i: Item) => view === "row" ? `width:${i.w * k}px` : `--art-w:auto;--art-h:calc(${view === "grid" ? fit(i.name, 152, 108) : fit(i.name, 76, 46)}px * var(--z))`;
@@ -189,7 +212,7 @@
 <style>
   .wrap { position: relative; display: grid; min-height: 0; }
   /* Donde la escena sigue, se funde en lugar de cortarse. */
-  .stage { position: relative; min-height: 0; scrollbar-width: none; --z: 1; --l: 0px; --r: 0px; --fade: linear-gradient(var(--to), transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent); }
+  .stage { position: relative; isolation: isolate; min-height: 0; scrollbar-width: none; --z: 1; --l: 0px; --r: 0px; --fade: linear-gradient(var(--to), transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent); }
   .less, .more { -webkit-mask-image: var(--fade); mask-image: var(--fade); }
   .stage::-webkit-scrollbar { display: none; }
   .slot { position: relative; }
@@ -212,7 +235,8 @@
   .grid.less, .list.less { --l: 30px; }
   .grid.more, .list.more { --r: 54px; }
   .grid .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(168px * var(--z)), 1fr)); gap: 14px; padding: 14px 28px 26px; }
-  .list .items { max-width: 940px; margin: 12px auto 26px; width: calc(100% - 56px); border-radius: 22px; background: var(--card); box-shadow: var(--lift); }
+  .list .items { position: relative; max-width: 940px; margin: 12px auto 26px; width: calc(100% - 56px); }
+  .list .items::before { border-radius: 22px; background: var(--card); box-shadow: var(--lift); }
   .list .slot { display: flex; align-items: center; }
   .list .slot + .slot { box-shadow: 0 -.5px 0 var(--line); }
   .list .slot:first-child { border-radius: 22px 22px 0 0; }
