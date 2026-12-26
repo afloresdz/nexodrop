@@ -8,6 +8,8 @@ const page = fs.readFileSync(path.join(__dirname, "../dist-demo/index.html"));
 let bad = 0, url;
 const ok = (what, yes, extra = "") => { if (!yes) bad++; console.log(yes ? "bien " : "MAL  ", what, extra); };
 const mid = async (l) => { const r = await l.boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+/** Espera a que acabe lo que se esté moviendo: en una máquina lenta tarda más. */
+const settle = (p) => p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
 const left = (p) => p.locator(".stage").evaluate((e) => e.scrollLeft);
 
 async function open(b, scene, width, height, view = "row", os = "") {
@@ -82,8 +84,10 @@ async function headsets(b, view) {
 async function follow(b) {
   const p = await open(b, "muchos", 1080, 720), body = p.locator(".headset .body").first(), [x, y] = await mid(body);
   await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(1040, y - 20, { steps: 12 }); await p.waitForTimeout(700);
+  // El ratón vuelve a moverse cuando ya ha llegado otro estado del motor: no pueden saltar.
+  await p.mouse.move(700, y - 20, { steps: 8 }); await p.waitForTimeout(300);
   const [cx, cy] = await mid(body);
-  ok("los cascos siguen al ratón aunque la escena se mueva", (await left(p)) > 100 && Math.hypot(cx - 1040, cy - y + 20) < 60);
+  ok("los cascos siguen al ratón aunque la escena se mueva", (await left(p)) > 100 && Math.hypot(cx - 700, cy - y + 20) < 60, `a ${Math.round(Math.hypot(cx - 700, cy - y + 20))} px`);
   await p.mouse.up(); await p.close();
 }
 
@@ -111,7 +115,7 @@ async function fits(b, w, h) {
   for (const [scene, os] of [["muchos", ""], ["muchos", "macos"], ["vpn", ""], ["vpn", "macos"]]) {
     const p = await open(b, scene, w, h, "row", os);
     for (const panel of [false, true]) {
-      if (panel) { await p.locator('[data-device="b2pc"]').click(); await p.waitForTimeout(1300); }
+      if (panel) { await p.locator('[data-device="b2pc"]').click(); await p.waitForTimeout(1300); await settle(p); }
       const r = await p.evaluate(() => {
         const box = (e) => e.getBoundingClientRect(), [who, right] = [".who", ".right"].map((q) => box(document.querySelector(q)));
         const note = document.querySelector(".hush") && box(document.querySelector(".hush"));

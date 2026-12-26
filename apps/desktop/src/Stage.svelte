@@ -117,8 +117,9 @@
 
   // Al arrastrar algo hasta un borde, la escena se mueve para enseñar los equipos que no se ven.
   let slid = $state({ x: 0, y: 0 });
+  const busy = $derived(dragging !== null);
   $effect(() => {
-    if (!dragging) return;
+    if (!busy) return;
     slid = { x: 0, y: 0 };
     let last = performance.now();
     let frame = requestAnimationFrame(function step(now) {
@@ -188,7 +189,8 @@
 <style>
   .wrap { position: relative; display: grid; min-height: 0; }
   /* Donde la escena sigue, se funde en lugar de cortarse. */
-  .stage { position: relative; min-height: 0; scrollbar-width: none; --z: 1; --l: 0px; --r: 0px; --fade: linear-gradient(var(--to), transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent); -webkit-mask-image: var(--fade); mask-image: var(--fade); }
+  .stage { position: relative; min-height: 0; scrollbar-width: none; --z: 1; --l: 0px; --r: 0px; --fade: linear-gradient(var(--to), transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent); }
+  .less, .more { -webkit-mask-image: var(--fade); mask-image: var(--fade); }
   .stage::-webkit-scrollbar { display: none; }
   .slot { position: relative; }
   .top { z-index: 9; }
