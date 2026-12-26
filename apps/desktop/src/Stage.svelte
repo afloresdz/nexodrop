@@ -56,7 +56,7 @@
     // En una ventana estrecha manda el alto, sin que un equipo la llene.
     if (narrow) return Math.min(high, (w * .74) / widest);
     const all = (w - 2 * pad - extra - gap * (items.length - 1)) / items.reduce((n, i) => n + i.w, 0);
-    return Math.max(.3, Math.min(high, all < SMALL && !extra ? LARGE : Math.min(1.32, all)));
+    return Math.max(.3, Math.min(high, all < SMALL && !extra ? Math.max(LARGE, Math.min(1.1, high / 2)) : Math.min(1.32, all)));
   });
   // Hacia dónde quedan equipos por ver.
   const less = $derived(view === "row" ? x > 4 : !narrow && y > 4);
