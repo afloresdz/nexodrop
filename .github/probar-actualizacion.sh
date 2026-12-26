@@ -100,7 +100,6 @@ instalar() {
       adb shell input swipe 500 1800 500 300 300
       sleep 2
       adb exec-out screencap -p > "$t/ajustes.png"
-      base64 -w 1000 "$t/ajustes.png" | sed 's/^/FOTO /'
       if [ "$(puesta)" = 9.9.9 ]; then echo "::error::Se ha instalado sin permiso."; exit 1; fi
       # La persona lo da, y se va a otra cosa.
       adb shell appops set app.nexo.android REQUEST_INSTALL_PACKAGES allow
