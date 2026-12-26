@@ -52,7 +52,8 @@ compilar() {
   cambiar apps/android/app/build.gradle.kts 's/versionCode = .*/versionCode = 999/; s/versionName = .*/versionName = "9.9.9"/'
   cargo update --quiet --workspace
   hacer 9.9.9 "$nueva/$archivo"
-  FIRMA=$clave bash apps/desktop/lista.sh 9.9.9 "$nueva"
+  # En Windows, el openssl de Git que entiende las rutas de bash.
+  PATH=/usr/bin:$PATH FIRMA=$clave bash apps/desktop/lista.sh 9.9.9 "$nueva"
   mv "$nueva/NexoDrop-version.txt" "$t/web/latest/download/"
 }
 
