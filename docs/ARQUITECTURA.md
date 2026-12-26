@@ -121,8 +121,8 @@ nunca se sobrescribe nada. Los enlaces solo pueden ser `http` o `https`.
 ## Actualizaciones
 
 Junto a los instaladores se publica `NexoDrop-version.txt`: la versión y la huella SHA-256 de cada archivo, firmadas con la clave de
-[FIRMA.md](FIRMA.md). Las apps llevan dentro la huella de esa clave. La app la pide veinte segundos después de arrancar y cada seis horas. `update.rs`, en `nexo-core`, decide si es
-auténtica y más nueva; bajarla e instalarla es cosa de cada sistema.
+[FIRMA.md](FIRMA.md). Las apps llevan dentro la huella de esa clave. Piden la lista veinte segundos después de arrancar y cada seis
+horas. `update.rs`, en `nexo-core`, decide si es auténtica y más nueva; bajarla e instalarla es cosa de cada sistema.
 
 - **Quien solo controle la descarga no puede colar nada**: sin la clave no hay lista válida, y lo que no coincida con la huella se
   tira. Tampoco vale volver a una versión anterior.

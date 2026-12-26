@@ -37,6 +37,8 @@ class Updates(private val context: Context) {
     private val dir = File(context.cacheDir, "actualizacion")
     private val turn = Mutex()
     private var ready: Release? = null
+    /** La que ya se ha intentado o avisado: con una vez basta. Después queda en Ajustes. */
+    private var offered: String? = null
 
     /** Lo que falta para que Android no pregunte cada vez. */
     val allowed get() = context.packageManager.canRequestPackageInstalls()
@@ -51,7 +53,11 @@ class Updates(private val context: Context) {
             if (auto && !metered()) look()
             // Sin nadie delante: al instalar, Android cierra la app y la vuelve a arrancar.
             for (i in 1..CHECKS) {
-                if (auto && silent && ready != null && !App.inUse && nexo.state.value?.busy == false) runCatching { install() }
+                val new = ready?.version
+                if (auto && silent && new != null && new != offered && !App.inUse && nexo.state.value?.busy == false) {
+                    offered = new
+                    runCatching { install() }
+                }
                 delay(EVERY / CHECKS)
             }
         }
@@ -71,7 +77,10 @@ class Updates(private val context: Context) {
             if (new == null) nexo.setUpdate(Stage.latest)
             else {
                 nexo.setUpdate(if (silent) Stage.ready else Stage.manual, new.version)
-                if (!silent && auto && !App.visible) Notices(context).update(new.version, null)
+                if (!silent && auto && !App.visible && new.version != offered) {
+                    offered = new.version
+                    Notices(context).update(new.version, null)
+                }
             }
             true
         } catch (e: CancellationException) {
