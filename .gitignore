@@ -7,6 +7,3 @@ dist-demo
 /renders
 __pycache__/
 *.pem
-# Estas son públicas.
-!/apps/desktop/firma.pem
-!/crates/nexo-core/pruebas/firma.pem

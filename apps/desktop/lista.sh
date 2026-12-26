@@ -6,14 +6,15 @@ version=$1 carpeta=$2
 aqui=$(cd "$(dirname "$0")" && pwd)
 
 if [ -z "${FIRMA:-}" ]; then
-  if grep -q "BEGIN CERTIFICATE" "$aqui/firma.pem"; then echo "::error::Falta el secreto FIRMA_MAC."; exit 1; fi
+  case "${GITHUB_REF:-}" in refs/tags/*) echo "::error::Falta el secreto FIRMA_MAC."; exit 1 ;; esac
   echo "::warning::Sin FIRMA_MAC, las apps no se enterarán solas de esta versión."
   exit 0
 fi
 export -n FIRMA
-# Las apps solo se fían de la clave que ya llevan dentro.
-if [ "$(openssl x509 <<< "$FIRMA")" != "$(openssl x509 -in "$aqui/firma.pem")" ]; then
-  echo "::error::FIRMA_MAC no es la clave de apps/desktop/firma.pem."
+hexadecimal() { od -An -v -tx1 | tr -d ' \n'; }
+# Las apps solo se fían de la clave cuya huella ya llevan dentro.
+if [ "$(openssl x509 -outform DER <<< "$FIRMA" | openssl dgst -sha256 -r | cut -d' ' -f1)" != "$(tr -d '[:space:]' < "$aqui/firma.sha256")" ]; then
+  echo "::error::FIRMA_MAC no es la clave de apps/desktop/firma.sha256."
   exit 1
 fi
 
@@ -24,8 +25,8 @@ for f in "$carpeta"/NexoDrop-*; do
   archivos+="${archivos:+,}\"${f##*/}\":{\"size\":$(wc -c < "$f" | tr -d ' '),\"sha256\":\"$huella\"}"
 done
 lista="{\"app\":\"NexoDrop\",\"version\":\"$version\",\"files\":{$archivos}}"
-firma=$(printf '%s' "$lista" | openssl dgst -sha256 -sign <(printf '%s\n' "$FIRMA") | od -An -v -tx1 | tr -d ' \n')
-printf '%s\n%s' "$firma" "$lista" > "$carpeta/NexoDrop-version.txt"
-openssl dgst -sha256 -verify <(openssl x509 -in "$aqui/firma.pem" -noout -pubkey) \
+firma=$(printf '%s' "$lista" | openssl dgst -sha256 -sign <(printf '%s\n' "$FIRMA") | hexadecimal)
+printf '%s\n%s\n%s' "$(openssl x509 -outform DER <<< "$FIRMA" | hexadecimal)" "$firma" "$lista" > "$carpeta/NexoDrop-version.txt"
+openssl dgst -sha256 -verify <(openssl x509 -noout -pubkey <<< "$FIRMA") \
   -signature <(printf "$(sed 's/../\\x&/g' <<< "$firma")") <(printf '%s' "$lista")
 echo "$lista"

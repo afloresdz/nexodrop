@@ -103,13 +103,6 @@ jobs:
           path: mac/*.dmg
           if-no-files-found: error
           overwrite: true
-      # Solo la primera vez, para guardarla en el repositorio.
-      - if: inputs.cuales == 'firma-mac'
-        uses: actions/upload-artifact@v7
-        with:
-          name: clave-publica
-          path: mac/firma.pem
-          if-no-files-found: ignore
 
   # Solo si los tres instaladores y sus pruebas han salido bien. Sin etiqueta, los reúne y no publica nada.
   publicar:

@@ -10,17 +10,17 @@ use std::{
     path::Path,
 };
 
-use ring::digest::{Context, SHA256};
-use rustls::pki_types::{CertificateDer, pem::PemObject};
+use ring::digest::{Context, SHA256, digest};
+use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
-/// El certificado de quien firma, que es público. Sin él, la app no se actualiza sola.
-const SIGNER: &[u8] = include_bytes!("../../../apps/desktop/firma.pem");
+/// La huella del certificado de quien firma, que viene con la lista.
+const SIGNER: &str = include_str!("../../../apps/desktop/firma.sha256");
 const RELEASES: &str = "https://github.com/afloresdz/nexodrop/releases";
 const LIST: &str = "NexoDrop-version.txt";
-/// La lista ocupa menos de 1 KB. Leer más sería leer otra cosa.
+/// La lista ocupa unos 5 KB. Leer más sería leer otra cosa.
 pub const LIST_MAX: u64 = 16 * 1024;
 const MB: u64 = 1024 * 1024;
 
@@ -46,9 +46,9 @@ struct Entry {
     sha256: String,
 }
 
-/// Si esta copia sabe quién firma.
+/// Si esta copia sabe quién firma. Quien compile la suya sin firmar nada deja `firma.sha256` vacío.
 pub fn possible() -> bool {
-    CertificateDer::from_pem_slice(SIGNER).is_ok()
+    !SIGNER.trim().is_empty()
 }
 
 /// De dónde se baja la lista de la última versión publicada.
@@ -66,14 +66,18 @@ pub fn newer(list: &[u8], file: &str) -> Result<Option<Release>> {
     check(SIGNER, list, file, env!("CARGO_PKG_VERSION"))
 }
 
-fn check(signer: &[u8], list: &[u8], file: &str, current: &str) -> Result<Option<Release>> {
+fn check(signer: &str, list: &[u8], file: &str, current: &str) -> Result<Option<Release>> {
     let bad = |what: &str| Error::Update(what.into());
-    // La firma, en hexadecimal; un salto de línea; y lo firmado, tal cual.
-    let cut = list.iter().position(|b| *b == b'\n').ok_or_else(|| bad("la lista está incompleta"))?;
-    let (signature, body) = (&list[..cut], &list[cut + 1..]);
+    // En la primera línea, el certificado; en la segunda, la firma, los dos en hexadecimal; y después lo firmado, tal cual.
+    let mut lines = list.splitn(3, |b| *b == b'\n');
+    let mut line = || lines.next().ok_or_else(|| bad("la lista está incompleta"));
+    let (cert, signature, body) = (line()?, line()?, line()?);
+    let cert = hex::decode(cert).map_err(|_| bad("la lista no dice quién firma"))?;
     let signature = hex::decode(signature).map_err(|_| bad("la lista no está firmada"))?;
-    let cert = CertificateDer::from_pem_slice(signer).map_err(|_| bad("esta copia no sabe quién firma"))?;
-    webpki::EndEntityCert::try_from(&cert)
+    if !hex::encode(digest(&SHA256, &cert)).eq_ignore_ascii_case(signer.trim()) {
+        return Err(bad("la firma no es de NexoDrop"));
+    }
+    webpki::EndEntityCert::try_from(&CertificateDer::from(cert))
         .and_then(|c| c.verify_signature(webpki::ring::RSA_PKCS1_2048_8192_SHA256, body, &signature))
         .map_err(|_| bad("la firma no es de NexoDrop"))?;
 
@@ -142,7 +146,7 @@ mod tests {
     use super::*;
 
     // La firma y la lista las hizo `apps/desktop/lista.sh` con una clave creada como dice docs/FIRMA.md, que ya no existe.
-    const TEST_SIGNER: &[u8] = include_bytes!("../pruebas/firma.pem");
+    const TEST_SIGNER: &str = include_str!("../pruebas/firma.sha256");
     const TEST_LIST: &[u8] = include_bytes!("../pruebas/lista.txt");
 
     fn look(list: &[u8], file: &str, current: &str) -> Result<Option<Release>> {
@@ -163,18 +167,24 @@ mod tests {
     #[test]
     fn a_touched_list_is_refused() {
         let text = String::from_utf8(TEST_LIST.to_vec()).unwrap();
+        let [cert, signature, body] = text.splitn(3, '\n').collect::<Vec<_>>()[..] else { panic!("son tres líneas") };
         for fake in [
             text.replace("0.10.2", "0.10.3"),
-            text.replacen(&text[..2], "00", 1),
-            text.split_once('\n').unwrap().1.to_owned(),
+            text.replacen(&format!("\n{}", &signature[..8]), "\n00000000", 1),
+            format!("{cert}\n\n{body}"),
+            format!("{signature}\n{body}"),
+            body.to_owned(),
             String::new(),
             "<!DOCTYPE html>\n<html>".into(),
         ] {
             assert!(look(fake.as_bytes(), "NexoDrop-Mac.dmg", "0.1.0").is_err(), "{fake}");
         }
-        // Firmada por otro.
-        let other = rcgen::generate_simple_self_signed(["NexoDrop".into()]).unwrap().cert.pem();
-        assert!(check(other.as_bytes(), TEST_LIST, "NexoDrop-Mac.dmg", "0.1.0").is_err());
+        // Bien firmada, pero por otro; y con el certificado de otro.
+        assert!(check(SIGNER, TEST_LIST, "NexoDrop-Mac.dmg", "0.1.0").is_err());
+        let other = rcgen::generate_simple_self_signed(["NexoDrop".into()]).unwrap().cert;
+        let swapped = format!("{}\n{signature}\n{body}", hex::encode(other.der()));
+        let mark = hex::encode(digest(&SHA256, other.der()));
+        assert!(check(&mark, swapped.as_bytes(), "NexoDrop-Mac.dmg", "0.1.0").is_err());
     }
 
     #[test]

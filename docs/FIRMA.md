@@ -62,9 +62,9 @@ Guarda `nexodrop-firma-mac.pem` en tu gestor de contraseñas. Si el archivo ya e
 ### Dar a GitHub la del Mac
 
 1. Como la de Android, con dos cambios: se copia con `pbcopy < ~/nexodrop-firma-mac.pem` y el secreto se llama `FIRMA_MAC`.
-2. Actions → Instaladores → Run workflow → `firma-mac`. Prueba la firma sin publicar nada y deja la clave pública en `clave-publica`.
-3. Esa clave pública se guarda en [`apps/desktop/firma.pem`](../apps/desktop/firma.pem). Las apps la llevan dentro para saber de quién
-   fiarse. Mientras esté vacío, no se actualizan solas.
+2. Actions → Instaladores → Run workflow → `firma-mac`. Prueba la firma sin publicar nada y dice cuál es su huella.
+3. La huella se guarda en [`apps/desktop/firma.sha256`](../apps/desktop/firma.sha256). Las apps la llevan dentro para saber de quién
+   fiarse.
 
 Con eso, no se publica nada firmado con otra clave.
 

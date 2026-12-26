@@ -41,7 +41,7 @@ compilar() {
   mkdir -p "$t/casa" "$t/web/latest/download" "$nueva"
   HOME=$t/casa bash -c "$(grep -F 'test ! -e nexodrop-firma-mac.pem' docs/FIRMA.md)" 2> /dev/null
   clave=$(cat "$t/casa/nexodrop-firma-mac.pem")
-  openssl x509 -in "$t/casa/nexodrop-firma-mac.pem" -out apps/desktop/firma.pem
+  openssl x509 -outform DER -in "$t/casa/nexodrop-firma-mac.pem" | openssl dgst -sha256 -r | cut -d' ' -f1 > apps/desktop/firma.sha256
   cambiar crates/nexo-core/src/update.rs "s|^(const RELEASES: &str = ).*|\\1\"$sitio\";|"
   cambiar apps/android/app/src/main/AndroidManifest.xml 's/(usesCleartextTraffic=)"false"/\1"true"/'
 

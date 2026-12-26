@@ -96,7 +96,7 @@ class Updates(private val context: Context) {
         return new
     }
 
-    /** La lista ocupa menos de 1 KB. Leer más sería leer otra cosa. */
+    /** La lista ocupa unos 5 KB. Leer más sería leer otra cosa. */
     private fun text(from: InputStream): String {
         val all = ByteArray(16 * 1024)
         var n = 0
