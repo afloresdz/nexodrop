@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       cuales:
-        description: Qué compilar
+        description: Qué compilar («firma-mac» solo prueba la firma del Mac, con la última versión publicada)
         type: choice
-        options: [todos, escritorio, android]
+        options: [todos, escritorio, android, firma-mac]
   push:
     tags: ["v*"]
 
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   escritorio:
-    if: inputs.cuales != 'android'
+    if: inputs.cuales != 'android' && inputs.cuales != 'firma-mac'
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +58,7 @@ jobs:
 
   android:
     name: NexoDrop-Android
-    if: inputs.cuales != 'escritorio'
+    if: inputs.cuales != 'escritorio' && inputs.cuales != 'firma-mac'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -77,9 +77,36 @@ jobs:
           if-no-files-found: error
       - run: cargo test --locked -p nexo-core -p nexo-mobile
 
+  # Aparte y no al compilar: en esta máquina no se ejecuta nada de fuera mientras está la clave.
+  firma-mac:
+    needs: escritorio
+    if: ${{ !cancelled() && (needs.escritorio.result == 'success' || inputs.cuales == 'firma-mac') }}
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: inputs.cuales != 'firma-mac'
+        run: gh run download ${{ github.run_id }} --name NexoDrop-Mac --dir mac
+      - if: inputs.cuales == 'firma-mac'
+        run: gh release download --pattern NexoDrop-Mac.dmg --dir mac
+      - run: bash apps/desktop/firmar-mac.sh mac/*.dmg
+        env:
+          FIRMA: ${{ secrets.FIRMA_MAC }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: NexoDrop-Mac
+          path: mac/*.dmg
+          if-no-files-found: error
+          overwrite: true
+
   # Solo si los tres instaladores y sus pruebas han salido bien. Sin etiqueta, los reúne y no publica nada.
   publicar:
-    needs: [escritorio, android]
+    needs: [firma-mac, android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
