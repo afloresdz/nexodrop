@@ -55,6 +55,11 @@ security set-keychain-settings "$llavero"
 security unlock-keychain -p "$paso" "$llavero"
 security import "$tmp/cifrada.p12" -k "$llavero" -P "$paso" -T /usr/bin/codesign > /dev/null
 security set-key-partition-list -S apple-tool:,apple: -s -k "$paso" "$llavero" > /dev/null
+# codesign solo mira en los llaveros de la lista del usuario. Al borrar este, sale también de la lista.
+lista=()
+while IFS= read -r uno; do lista+=("$uno"); done < <(security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/')
+security list-keychains -d user -s "$llavero" ${lista[@]+"${lista[@]}"}
+security find-identity -p codesigning "$llavero"
 unset paso
 
 # Se firma dentro de una copia del .dmg que se puede escribir: conserva el fondo y la posición de los iconos.
