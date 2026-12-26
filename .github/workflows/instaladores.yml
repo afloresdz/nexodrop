@@ -139,7 +139,9 @@ jobs:
           datos=(--title "NexoDrop ${VERSION#v}" --notes-file "docs/versiones/$VERSION.md")
           if gh release view "$VERSION" > /dev/null 2>&1; then
             gh release edit "$VERSION" "${datos[@]}"
-            gh release upload "$VERSION" salida/* --clobber
+            # La lista, al final: en cuanto está, las apps van a por los demás.
+            gh release upload "$VERSION" salida/NexoDrop-{Mac.dmg,Windows.exe,Android.apk} --clobber
+            gh release upload "$VERSION" salida/NexoDrop-version.txt --clobber
           else
             gh release create "$VERSION" salida/* --verify-tag "${datos[@]}"
           fi
