@@ -56,8 +56,12 @@ jobs:
       - if: runner.os != 'Linux'
         run: npm ci
         working-directory: apps/desktop
+      - if: runner.os == 'Linux'
+        run: bash .github/probar-actualizacion.sh encender
+        timeout-minutes: 8
       - run: bash .github/probar-actualizacion.sh compilar
       - run: bash .github/probar-actualizacion.sh actualizar
+        timeout-minutes: 15
       - if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v7
         with:

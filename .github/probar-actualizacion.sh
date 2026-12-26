@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Comprueba que la app se actualiza sola en el sistema donde corre. Lo usa actualizacion.yml, en máquinas de usar y tirar: cambia
 # archivos del repositorio e instala la app.
+#   encender     solo en Android: el móvil virtual, lo primero para saber pronto si no arranca
 #   compilar     hace esta versión y una 9.9.9, y publica la segunda en una carpeta
 #   actualizar   instala la primera y espera a que se convierta en la segunda
 set -euo pipefail
@@ -37,6 +38,22 @@ hacer() { # versión, destino
   esac
 }
 
+encender() {
+  # Sin esto, uno crea el móvil en una carpeta y el otro lo busca en otra.
+  export ANDROID_AVD_HOME=$t/moviles
+  mkdir -p "$ANDROID_AVD_HOME"
+  echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n prueba -k "system-images;android-35;google_apis;x86_64" > /dev/null
+  "$ANDROID_HOME/emulator/emulator" -avd prueba -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$t/emulador.log" 2>&1 &
+  for _ in $(seq 60); do
+    if ! kill -0 $! 2> /dev/null; then break; fi
+    if [ "$(timeout 10 adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; then echo "Encendido"; return; fi
+    sleep 4
+  done
+  echo "::error::El móvil virtual no arranca."
+  tail -40 "$t/emulador.log"
+  exit 1
+}
+
 compilar() {
   mkdir -p "$t/casa" "$t/web/latest/download" "$nueva"
   HOME=$t/casa bash -c "$(grep -F 'test ! -e nexodrop-firma-mac.pem' docs/FIRMA.md)" 2> /dev/null
@@ -70,11 +87,6 @@ instalar() {
       powershell -Command "Start-Process -Wait '$(cygpath -w "$t/$archivo")' '/S'"
       RUST_LOG=info "$(cygpath -u "$LOCALAPPDATA")/NexoDrop/nexo-desktop.exe" --oculto > "$t/app.log" 2>&1 & ;;
     Linux)
-      sdk=$ANDROID_HOME/cmdline-tools/latest/bin
-      echo no | "$sdk/avdmanager" create avd -n prueba -k "system-images;android-35;google_apis;x86_64" > /dev/null
-      "$ANDROID_HOME/emulator/emulator" -avd prueba -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$t/emulador.log" 2>&1 &
-      adb wait-for-device
-      until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
       adb reverse tcp:8765 tcp:8765
       adb install "$t/$archivo"
       # Los dos permisos que da la persona.
@@ -88,6 +100,7 @@ instalar() {
       adb shell input swipe 500 1800 500 300 300
       sleep 2
       adb exec-out screencap -p > "$t/ajustes.png"
+      convert "$t/ajustes.png" -resize 420x -quality 55 jpg:- | base64 -w 180 | sed 's/^/FOTO /' || true
       adb shell input keyevent HOME ;;
   esac
 }
