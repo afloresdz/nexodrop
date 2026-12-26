@@ -12,7 +12,7 @@ t=$t/prueba
 case $RUNNER_OS in
   macOS) archivo=NexoDrop-Mac.dmg ;;
   Windows) archivo=NexoDrop-Windows.exe ;;
-  Linux) archivo=NexoDrop-Android.apk ;;
+  Linux) archivo=NexoDrop-Android.apk; PATH=$ANDROID_HOME/platform-tools:$PATH ;;
 esac
 nueva=$t/web/download/v9.9.9
 
