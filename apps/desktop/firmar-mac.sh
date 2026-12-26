@@ -44,8 +44,9 @@ huella=$($openssl x509 -in "$tmp/cert.pem" -outform DER | shasum -a 256 | cut -d
 sha1=$($openssl x509 -in "$tmp/cert.pem" -outform DER | shasum -a 1 | cut -d' ' -f1)
 if [ -z "$ensayo" ]; then
   if ! grep -q "BEGIN CERTIFICATE" "$quien_firma"; then
-    echo "::warning::Falta la clave pública en apps/desktop/firma.pem. Es esta:"
-    cat "$tmp/cert.pem"
+    # En un archivo: en el registro, GitHub tapa cada línea del secreto, y esta parte también está en él.
+    echo "::warning::Falta la clave pública en apps/desktop/firma.pem. Está en el archivo «clave-publica» de esta ejecución."
+    cp "$tmp/cert.pem" "$(dirname "$dmg")/firma.pem"
   elif [ "$($openssl x509 -in "$quien_firma")" != "$(cat "$tmp/cert.pem")" ]; then
     echo "::error::Esta clave no es la de las versiones anteriores ($huella)."
     exit 1
