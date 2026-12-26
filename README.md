@@ -111,6 +111,16 @@ El protocolo, paso a paso, en [Arquitectura](docs/ARQUITECTURA.md#protocolo).
 NexoDrop reconoce el modelo de cada equipo y lo dibuja. Hay 83 modelos en 3D hechos para la app, y si no te convence el que sale
 puedes elegir otro.
 
+En el Mac y en Windows los ves en fila, grandes, o en cuadrícula o en lista si tienes muchos. En las tres vistas puedes soltarles
+archivos y pasarles los cascos.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/vistas-oscuro.webp">
+  <img src="docs/img/vistas-claro.webp" alt="Los mismos equipos en dos ventanas: en una, en cuadrícula, cada uno en su ficha; en la otra, en lista, con un botón para enviarle archivos a cada uno">
+</picture>
+
+<br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/catalogo-oscuro.webp">
   <img src="docs/img/catalogo-claro.webp" alt="Los 83 modelos: portátiles, torres, sobremesas, consolas, móviles, tabletas, cascos y auriculares">
@@ -188,6 +198,16 @@ no demuestra de quién viene un APK: para repartir la app hace falta [otra que n
 ```bash
 cargo test -p nexo-core -p nexo-platform -p nexo-mobile
 ```
+
+La interfaz de escritorio, usada con ratón y teclado en un navegador (`npm install --no-save playwright` si no lo tienes):
+
+```bash
+cd apps/desktop
+npm run demo
+node pruebas/interfaz.cjs chromium
+```
+
+Con el motor web del Mac, en GitHub: Actions → Interfaz → Run workflow.
 
 Contra la app de Android en un emulador, `cargo run -p nexo-cli -- --puerto 47901` hace de ordenador. El emulador no ve los
 anuncios de la red: en Añadir → escribir la dirección, `10.0.2.2:47901`.

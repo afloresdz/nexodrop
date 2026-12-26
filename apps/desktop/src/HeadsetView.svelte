@@ -1,11 +1,14 @@
 <script lang="ts">
   import { cans } from "./lib/art";
   import type { Headset } from "./lib/types";
+  import type { View } from "./Stage.svelte";
   import Battery from "./Battery.svelte";
   import Shot from "./Shot.svelte";
 
-  let { headset: h, place, onopen, ondrag, ondrop }: {
-    headset: Headset; place: string; onopen: () => void;
+  let { headset: h, place, view, slid, onopen, ondrag, ondrop }: {
+    headset: Headset; place: string; view: View;
+    /** Lo que se ha movido la escena por debajo desde que se arrastran. */
+    slid: { x: number; y: number }; onopen: () => void;
     ondrag: (x: number, y: number) => void; ondrop: (x: number, y: number) => void;
   } = $props();
 
@@ -35,28 +38,25 @@
   const label = $derived(`${h.name}, ${h.on ? `en ${place}` : "sin conectar"}. Pulsa para cambiar de equipo`);
 </script>
 
-<button class={["headset", { held: at, moving: h.moving, idle: !h.on }]} aria-label={label}
-  style={at ? `translate:${at.x}px ${at.y}px` : ""}
+<button class={["headset figure", view, { held: at, moving: h.moving, idle: !h.on }]} aria-label={label}
+  style={at ? `translate:${at.x + slid.x}px ${at.y + slid.y}px` : ""}
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}
   onclick={() => { if (!dragged) onopen(); dragged = false; }}>
   <span class="body"><Shot name={cans(h)} /></span>
   <span class="cap">
     <strong class="cut">{h.name}</strong>
-    <span class="sub cut num">{#if h.moving}Cambiando{:else if !h.on}Sin conectar{:else if h.battery != null}<Battery level={h.battery} />{:else}Conectados{/if}</span>
+    <span class="sub num">{#if h.moving}Cambiando{:else if !h.on}Sin conectar{:else if view === "list"}<span class="cut">En {place}</span>{#if h.battery != null}<Battery level={h.battery} />{/if}{:else if h.battery != null}<Battery level={h.battery} />{:else}Conectados{/if}</span>
   </span>
 </button>
 
 <style>
-  .headset { display: block; position: relative; width: 100%; touch-action: none; border-radius: 18px; cursor: grab; }
-  .headset:focus-visible { outline-offset: 10px; }
-  .body { display: block; transform-origin: 50% 80%; transition: scale .45s var(--out), rotate .45s var(--out), translate .45s var(--out); }
-  .headset:hover .body { translate: 0 -5px; }
+  .headset { touch-action: none; cursor: grab; }
+  .body { transform-origin: 50% 80%; }
   .held { cursor: grabbing; z-index: 10; pointer-events: none; }
   .held .body { scale: .82; rotate: -8deg; translate: 0 -18px; }
-  .cap { position: absolute; top: 100%; left: 50%; translate: -50% 0; width: calc(100% + 40px); margin-top: 18px; display: grid; justify-items: center; line-height: 1.35; transition: opacity .2s; }
-  .cap strong { max-width: 100%; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
-  .sub { max-width: 100%; color: var(--soft); font-size: 14px; }
+  .cap { transition: opacity .2s; }
   .held .cap { opacity: 0; }
+  .grid.held, .list.held { background: none; box-shadow: none; }
   .idle .body { opacity: .45; }
   .moving .body { animation: float .7s ease-in-out infinite alternate; }
   @keyframes float { from { translate: 0 0; } to { translate: 0 -14px; rotate: 3deg; } }

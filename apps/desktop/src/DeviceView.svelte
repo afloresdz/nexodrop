@@ -3,20 +3,21 @@
   import { skin } from "./lib/art";
   import { live, percent, platformName, viaName } from "./lib/format";
   import type { Device, Me, Transfer } from "./lib/types";
+  import type { View } from "./Stage.svelte";
   import Battery from "./Battery.svelte";
   import DeviceArt from "./DeviceArt.svelte";
   import Icon from "./Icon.svelte";
   import Ring from "./Ring.svelte";
 
-  let { device, me, over, dim, hint, icon, transfers, chosen, onopen }: {
-    device: Device | null; me: Me; over: boolean; dim: boolean; hint: string; icon: string;
+  let { device, me, view, over, dim, hint, icon, transfers, chosen, onopen }: {
+    device: Device | null; me: Me; view: View; over: boolean; dim: boolean; hint: string; icon: string;
     transfers: Transfer[]; chosen: boolean; onopen: () => void;
   } = $props();
   const d = $derived(device ?? me);
   const online = $derived(device?.online ?? true);
   const fresh = $derived(device !== null && !device.trusted);
-  const small = $derived(d.form === "phone" || d.form === "tablet");
-  // En los aparatos estrechos no caben los dos: si no está en la red local, eso va antes que la batería.
+  // En fila, bajo los aparatos estrechos no caben los dos: si no está en la red local, eso va antes que la batería.
+  const small = $derived(view === "row" && (d.form === "phone" || d.form === "tablet"));
   const charge = $derived(online && !fresh && d.battery != null && !(small && device?.via));
   const status = $derived(!device ? "Este equipo" : fresh ? "Emparejar" : online ? (device.via ? viaName[device.via] : platformName[d.platform]) : "Desconectado");
   // En los aparatos estrechos, si hay batería sobra decir el sistema: ya se ve qué es.
@@ -37,7 +38,7 @@
   });
 </script>
 
-<button class={["device", d.form, { over, dim, chosen, fresh }]} data-device={d.id} style="--c:{skin(d.id).color}" onclick={onopen}
+<button class={["device figure", view, d.form, { over, dim, chosen, fresh }]} data-device={d.id} style="--c:{skin(d.id).color}" onclick={onopen}
   aria-label="{d.name}, {status}{charge ? `, batería al ${d.battery} %` : ''}">
   <span class="body">
     {#if online}<span class="glow"></span>{/if}
@@ -58,7 +59,8 @@
     {#if over}<span class="pill">{hint}</span>
     {:else}
       <span class="sub num">
-        {#if !brief}<span class="cut">{status}</span>{/if}
+        {#if view === "list" && now}<span class="cut">{now.outgoing ? "Enviando" : "Recibiendo"}{now.state === "active" ? `, ${percent(now)} %` : ""}</span>
+        {:else if !brief}<span class="cut">{status}</span>{/if}
         {#if charge && d.battery != null}
           <Battery level={d.battery} charging={d.charging} />
         {/if}
@@ -68,10 +70,8 @@
 </button>
 
 <style>
-  .device { display: block; position: relative; width: 100%; transition: opacity .25s; border-radius: 18px; }
-  .device:focus-visible { outline-offset: 10px; }
-  .body { display: block; position: relative; isolation: isolate; transform-origin: 50% 100%; transition: scale .45s var(--out), translate .45s var(--out); }
-  .device:hover .body, .chosen .body { translate: 0 -5px; }
+  .body { isolation: isolate; transform-origin: 50% 100%; }
+  .chosen .body { translate: 0 -5px; }
   .device:active .body { scale: .985; }
   .over .body { scale: 1.06; translate: 0 -6px; transition-timing-function: var(--spring); }
   .dim { opacity: .28; }
@@ -81,11 +81,12 @@
   .glow { position: absolute; z-index: -1; left: -22%; right: -22%; bottom: -13%; height: 34%; opacity: var(--glow); background: radial-gradient(50% 50% at 50% 50%, var(--c), transparent); transition: opacity .4s; }
   .over .glow { opacity: .9; }
 
-  .cap { position: absolute; top: 100%; left: 50%; translate: -50% 0; width: calc(100% + 40px); margin-top: 18px; display: grid; justify-items: center; line-height: 1.35; }
-  .cap strong { max-width: 100%; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
-  .sub { display: flex; align-items: center; justify-content: center; gap: 9px; max-width: 100%; color: var(--soft); font-size: 14px; white-space: nowrap; }
   .pill { padding: 1px 11px; margin-top: 1px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 600; white-space: nowrap; }
   .fresh .sub { color: var(--tint); font-weight: 560; }
+  .list .pill { justify-self: start; }
+  /* En la lista, la pantalla es tan pequeña que el porcentaje va al lado, con letras. */
+  .list .ring b { display: none; }
+  .grid.over { box-shadow: 0 0 0 2.5px var(--accent); }
 
   .veil { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .2); -webkit-backdrop-filter: blur(10px) saturate(1.7); backdrop-filter: blur(10px) saturate(1.7); }
   .ring { position: relative; display: grid; place-items: center; width: min(58cqmin, 112px); aspect-ratio: 1; }

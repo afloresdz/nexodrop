@@ -1,0 +1,143 @@
+// Usa la interfaz como una persona, con ratón y con teclado, sobre la demostración con equipos simulados.
+//   npm run demo && node pruebas/interfaz.cjs [chromium|webkit] [carpeta para las fotos]
+// En el Mac la app se dibuja con WebKit: por eso conviene pasarla también con él.
+const http = require("http"), fs = require("fs"), path = require("path");
+const engine = process.argv[2] ?? "chromium", photos = process.argv[3];
+const page = fs.readFileSync(path.join(__dirname, "../dist-demo/index.html"));
+
+let bad = 0, url;
+const ok = (what, yes, extra = "") => { if (!yes) bad++; console.log(yes ? "bien " : "MAL  ", what, extra); };
+const mid = async (l) => { const r = await l.boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+const left = (p) => p.locator(".stage").evaluate((e) => e.scrollLeft);
+
+async function open(b, scene, width, height, view = "row", os = "") {
+  const p = await b.newPage({ viewport: { width, height } });
+  p.on("pageerror", (e) => ok(`sin errores (${scene} ${width} ${view})`, false, e.message));
+  await p.addInitScript((v) => { if (!localStorage.getItem("vista")) localStorage.setItem("vista", v); }, view);
+  await p.goto(`${url}/#${scene}`);
+  await p.waitForSelector(".slot");
+  if (os) await p.evaluate((os) => (document.documentElement.dataset.os = os), os);
+  await p.waitForTimeout(1000);
+  if (photos) await p.screenshot({ path: path.join(photos, `${[engine, scene || "pocos", width, view, os].filter(Boolean).join("-")}.png`) });
+  return p;
+}
+const drag = (p, type, x, y) => p.evaluate(([type, x, y]) => {
+  const what = new DataTransfer();
+  what.items.add(new File(["hola"], "hola.txt"));
+  (document.elementFromPoint(x, y) ?? document.body).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: what }));
+}, [type, x, y]);
+
+async function moving(b, w, h) {
+  const p = await open(b, "muchos", w, h);
+  const next = p.getByRole("button", { name: "Más equipos" }), back = p.getByRole("button", { name: "Equipos anteriores" });
+  ok(`${w}: al principio solo se puede ir a la derecha`, (await next.isVisible()) && !(await back.isVisible()));
+  let steps = 0;
+  while ((await next.isVisible()) && steps < 20) { await next.click(); await p.waitForTimeout(700); steps++; }
+  const last = await p.locator(".slot").last().boundingBox();
+  ok(`${w}: con la flecha se llega al último`, last.x + last.width <= w + 1 && (await back.isVisible()), `en ${steps} pasos`);
+
+  const before = await left(p);
+  await p.mouse.move(w / 2, 230); await p.mouse.down(); await p.mouse.move(w / 2 + 150, 230, { steps: 10 }); await p.mouse.up(); await p.waitForTimeout(300);
+  ok(`${w}: arrastrar mueve la fila y no abre nada`, before - (await left(p)) > 40 && !(await p.locator(".panel").count()), `${Math.round(before - (await left(p)))} px`);
+  if (w > 700) {
+    const from = await left(p);
+    await p.mouse.wheel(0, -300); await p.waitForTimeout(300);
+    ok(`${w}: la rueda mueve la fila`, (await left(p)) < from - 200);
+  }
+  await p.locator(".slot button").first().focus();
+  for (let i = 0; i < 5; i++) await p.keyboard.press("ArrowRight");
+  await p.waitForTimeout(800);
+  const [name, seen] = await p.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return [document.activeElement.innerText.split("\n")[0], r.left >= 0 && r.right <= innerWidth]; });
+  ok(`${w}: las flechas del teclado pasan de uno a otro, a la vista`, seen && name === "iPad del salón", name);
+  await p.close();
+}
+
+async function files(b, view, w, h) {
+  const p = await open(b, "muchos", w, h, view), to = p.locator('[data-device="h7"]'), box = await p.locator(".stage").boundingBox();
+  const end = Math.min(box.y + box.height, h);
+  // Se deja en el borde, y la escena se mueve hasta que aparece el equipo.
+  await drag(p, "dragover", ...(view === "row" ? [w - 12, 240] : [w / 2, end - 10]));
+  for (let i = 0; i < 60; i++) {
+    await p.waitForTimeout(80);
+    const [x, y] = await mid(to);
+    if (view === "row" ? x < w - 90 : y < end - 70) break;
+  }
+  await drag(p, "dragover", ...(await mid(to))); await p.waitForTimeout(150);
+  const hint = (await to.innerText()).includes("Enviar aquí");
+  await drag(p, "drop", ...(await mid(to))); await p.waitForTimeout(500);
+  ok(`${view} ${w}: archivo soltado en un equipo que no se veía`, hint && (await p.locator("section[aria-label=Reciente]").innerText()).includes("hola.txt"));
+  await p.close();
+}
+
+async function headsets(b, view) {
+  const p = await open(b, "", 1080, 720, view), body = p.locator(".headset .body").first(), mac = p.locator('[data-device="a1mac"]');
+  const place = () => p.evaluate(() => [...document.querySelectorAll(".slot")].findIndex((e) => e.querySelector(".headset")));
+  const was = await place(), [x, y] = await mid(body);
+  await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x - 20, y, { steps: 3 }); await p.mouse.move(...(await mid(mac.locator(".body"))), { steps: 12 }); await p.waitForTimeout(200);
+  const hint = (await mac.innerText()).includes("Escuchar aquí");
+  await p.mouse.up(); await p.waitForTimeout(2200);
+  ok(`${view}: los cascos pasan de un equipo a otro`, hint && was !== (await place()));
+  await p.close();
+}
+async function follow(b) {
+  const p = await open(b, "muchos", 1080, 720), body = p.locator(".headset .body").first(), [x, y] = await mid(body);
+  await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(1040, y - 20, { steps: 12 }); await p.waitForTimeout(700);
+  const [cx, cy] = await mid(body);
+  ok("los cascos siguen al ratón aunque la escena se mueva", (await left(p)) > 100 && Math.hypot(cx - 1040, cy - y + 20) < 60);
+  await p.mouse.up(); await p.close();
+}
+
+async function looks(b) {
+  const p = await open(b, "muchos", 1080, 720);
+  for (const [name, view] of [["En cuadrícula", "grid"], ["En lista", "list"], ["En fila", "row"], ["En lista", "list"]]) {
+    await p.getByRole("radio", { name }).click(); await p.waitForTimeout(1200);
+    ok(`cambia a ${view}`, (await p.locator(`.stage.${view}`).count()) === 1 && !(await p.locator('.body[style*="view-transition"]').count()));
+  }
+  await p.reload(); await p.waitForTimeout(900);
+  ok("la vista se recuerda", (await p.locator(".stage.list").count()) === 1);
+  await p.getByRole("button", { name: "Enviar archivos a Pixel 10" }).click(); await p.waitForTimeout(700);
+  ok("enviar desde la lista, sin abrir el panel", (await p.locator('[data-device="c7and"]').innerText()).includes("Enviando") && !(await p.locator(".panel").count()));
+  await p.locator('[data-device="h1"]').click(); await p.waitForTimeout(900);
+  ok("pulsar una línea abre ese equipo", (await p.locator(".panel h1").innerText()) === "iPad del salón");
+  await p.keyboard.press("Escape"); await p.getByRole("radio", { name: "En fila" }).click(); await p.waitForTimeout(1000);
+  await p.locator('[data-device="b2pc"]').click(); await p.waitForTimeout(1400);
+  const r = await p.locator('[data-device="b2pc"]').boundingBox();
+  ok("con el panel abierto, el elegido sigue a la vista", r.x >= 0 && r.x + r.width <= 1080 - 352);
+  await p.close();
+}
+
+/** Nada se pisa: ni la cabecera, con los botones de ventana del Mac o sin ellos y con un aviso largo o sin él, ni los nombres. */
+async function fits(b, w, h) {
+  for (const [scene, os] of [["muchos", ""], ["muchos", "macos"], ["vpn", ""], ["vpn", "macos"]]) {
+    const p = await open(b, scene, w, h, "row", os);
+    for (const panel of [false, true]) {
+      if (panel) { await p.locator('[data-device="b2pc"]').click(); await p.waitForTimeout(1300); }
+      const r = await p.evaluate(() => {
+        const box = (e) => e.getBoundingClientRect(), [who, right] = [".who", ".right"].map((q) => box(document.querySelector(q)));
+        const note = document.querySelector(".hush") && box(document.querySelector(".hush"));
+        const apart = (a) => a.right <= note.left || a.left >= note.right || a.bottom <= note.top || a.top >= note.bottom;
+        const names = [...document.querySelectorAll(".figure .cap")].map(box);
+        const end = innerWidth > 700 && document.querySelector(".panel") ? innerWidth - 352 : innerWidth;
+        return { line: Math.abs(who.top + who.height / 2 - right.top - right.height / 2) < 3, looks: (document.querySelector(".looks")?.offsetWidth ?? 0) > 100 || end < 480, note: !note || (apart(who) && apart(right) && note.left >= 0 && note.right <= end), gap: right.left - who.right, end: end - right.right, names: Math.min(...names.slice(1).map((n, i) => n.left - names[i].right)) };
+      });
+      ok(`${scene} ${w}${os && " Mac"}${panel ? " con panel" : ""}: nada se pisa`, r.line && r.looks && r.note && r.gap >= 6 && r.end >= 0 && r.end < 20 && r.names >= 6, JSON.stringify(r));
+    }
+    await p.close();
+  }
+}
+
+const server = http.createServer((_, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end(page); }).listen(0, "127.0.0.1", async () => {
+  url = `http://127.0.0.1:${server.address().port}`;
+  if (photos) fs.mkdirSync(photos, { recursive: true });
+  const b = await require("playwright")[engine].launch();
+  const all = [
+    () => moving(b, 380, 640), () => moving(b, 1080, 720), () => looks(b), () => follow(b),
+    ...["row", "grid", "list"].flatMap((v) => [() => files(b, v, 1080, 720), () => files(b, v, 380, 640), () => headsets(b, v)]),
+    ...[[380, 640], [701, 560], [860, 600], [1280, 800], [1920, 1080], [2560, 1300]].map(([w, h]) => () => fits(b, w, h)),
+  ];
+  // Unas cuantas a la vez: con todas, las animaciones van a saltos.
+  await Promise.all(Array.from({ length: 4 }, async () => { while (all.length) await all.shift()(); }));
+  await b.close(); server.close();
+  console.log(bad ? `${bad} MAL` : "TODO BIEN");
+  process.exitCode = bad ? 1 : 0;
+});

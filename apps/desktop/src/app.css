@@ -3,7 +3,7 @@
    El naranja, --go, es solo para lo que está en camino, siempre con su cifra. */
 :root {
   color-scheme: light;
-  --bg: #eeeef1; --lit: #ffffff; --floor: #dddde2;
+  --bg: #eeeef1; --lit: #ffffff; --floor: #dddde2; --ground: #ececf0;
   --ink: #16171c; --soft: #5d606b; --faint: #8b8b95;
   --card: #ffffff; --glass: rgb(255 255 255 / .74); --line: rgb(0 0 0 / .09);
   --fill: rgb(0 0 0 / .055); --fill2: rgb(0 0 0 / .1); --track: #e4e5ea; --thumb: #ffffff;
@@ -15,7 +15,7 @@
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   color-scheme: dark;
-  --bg: #101013; --lit: #2d2d33; --floor: #1b1b1f;
+  --bg: #101013; --lit: #2d2d33; --floor: #1b1b1f; --ground: #18181b;
   --ink: #f6f6fa; --soft: #b0b1bc; --faint: #7d7d88;
   --card: #202024; --glass: rgb(38 38 43 / .76); --line: rgb(255 255 255 / .1);
   --fill: rgb(255 255 255 / .085); --fill2: rgb(255 255 255 / .15); --track: #424249; --thumb: #5c5c66;
@@ -26,7 +26,7 @@
 } }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #101013; --lit: #2d2d33; --floor: #1b1b1f;
+  --bg: #101013; --lit: #2d2d33; --floor: #1b1b1f; --ground: #18181b;
   --ink: #f6f6fa; --soft: #b0b1bc; --faint: #7d7d88;
   --card: #202024; --glass: rgb(38 38 43 / .76); --line: rgb(255 255 255 / .1);
   --fill: rgb(255 255 255 / .085); --fill2: rgb(255 255 255 / .15); --track: #424249; --thumb: #5c5c66;
@@ -70,5 +70,25 @@ img { display: block; }
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .soft { color: var(--soft); }
 .num { font-variant-numeric: tabular-nums; }
+/* Un aparato con su nombre: en la fila debajo, en la cuadrícula sobre su ficha y en la lista al lado. */
+.figure { display: block; position: relative; width: 100%; border-radius: 18px; transition: opacity .25s, background .2s, box-shadow .2s; }
+.figure .body { display: block; position: relative; transition: scale .45s var(--out), rotate .45s var(--out), translate .45s var(--out); }
+.figure:hover .body { translate: 0 -5px; }
+.figure .cap { display: grid; line-height: 1.35; }
+.figure .cap strong { max-width: 100%; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.figure .sub { display: flex; align-items: center; gap: 9px; max-width: 100%; color: var(--soft); font-size: 14px; white-space: nowrap; }
+.figure.row:focus-visible { outline-offset: 10px; }
+.figure.row .cap { position: absolute; top: 100%; left: 50%; translate: -50% 0; width: calc(100% + var(--gap) - 10px); margin-top: 18px; justify-items: center; }
+.figure.grid { display: grid; grid-template-rows: calc(118px * var(--z)) auto; justify-items: center; align-items: end; gap: 15px; padding: 20px 8px 15px; border-radius: 22px; background: linear-gradient(var(--card) 38%, var(--ground)); box-shadow: var(--lift); }
+.figure.grid .cap { width: 100%; justify-items: center; }
+.figure.grid .sub { gap: 7px; }
+.figure.list { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 16px; min-height: 68px; padding: 8px 16px 8px 18px; border-radius: 0; text-align: left; }
+.figure.list:hover .body { translate: none; }
+.figure.list:focus-visible { outline-offset: -3px; }
+.figure.list .body { justify-self: center; }
+
+/* Al cambiar de vista, los aparatos viajan y lo demás se funde. */
+::view-transition-group(*) { animation-duration: .46s; animation-timing-function: cubic-bezier(.32, .72, 0, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .22s; }
 @media (pointer: coarse) { .btn { min-height: 44px; } .btn.round { width: 44px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

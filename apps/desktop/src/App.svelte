@@ -1,23 +1,20 @@
 <script lang="ts">
-  import { flip } from "svelte/animate";
-  import { cubicInOut, cubicOut } from "svelte/easing";
+  import { flushSync } from "svelte";
+  import { cubicOut } from "svelte/easing";
   import { prefersReducedMotion } from "svelte/motion";
   import { MediaQuery } from "svelte/reactivity";
   import { fly, scale } from "svelte/transition";
-  import { art, bodyRatio, cans, drawing } from "./lib/art";
   import { bridge } from "./lib/bridge";
-  import type { Device, Headset, Snapshot, Visibility } from "./lib/types";
+  import type { Headset, Snapshot, Visibility } from "./lib/types";
   import DevicePanel from "./DevicePanel.svelte";
-  import DeviceView from "./DeviceView.svelte";
   import FileIcon from "./FileIcon.svelte";
   import HeadsetPanel from "./HeadsetPanel.svelte";
-  import HeadsetView from "./HeadsetView.svelte";
   import Icon from "./Icon.svelte";
-  import Logo from "./Logo.svelte";
   import PairSheet from "./PairSheet.svelte";
   import Prompts from "./Prompts.svelte";
   import Recent from "./Recent.svelte";
   import SettingsPanel from "./SettingsPanel.svelte";
+  import Stage, { type View } from "./Stage.svelte";
 
   type Open = { kind: "device" | "headset"; id: string } | { kind: "pair" | "settings" } | null;
   let s = $state.raw<Snapshot | null>(null);
@@ -34,16 +31,23 @@
     s = next;
   });
   bridge.onFileDrag((e) => {
-    if (e.type === "leave") { dragging = over = null; return; }
-    const id = deviceAt(e.x, e.y);
-    const d = s?.devices.find((d) => d.id === id);
-    over = d?.online ? d.id : null;
+    if (e.type === "leave") return drop();
     dragging = "files";
+    at = { x: e.x, y: e.y };
+    aim();
     if (e.type !== "drop") return;
     if (over) { throwInto(e.x, e.y, over, e.files); void run(bridge.send(over, e.files)); }
     else say("Suelta los archivos encima de un equipo conectado.", true);
-    dragging = over = null;
+    drop();
   });
+  let at = $state.raw<{ x: number; y: number } | null>(null);
+  /** El equipo que hay debajo de lo que se arrastra, si vale para soltarlo. */
+  function aim() {
+    const id = at && deviceAt(at.x, at.y);
+    const can = dragging === "files" ? s?.devices.find((d) => d.id === id)?.online : id && dragging && id !== dragging.on && dragging.known.includes(id);
+    over = can ? id : null;
+  }
+  const drop = () => { dragging = over = at = null; };
 
   function deviceAt(x: number, y: number) {
     return document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-device]")?.dataset.device ?? null;
@@ -79,37 +83,30 @@
     ], { duration: 560, easing: "cubic-bezier(.5, 0, .3, 1)", fill: "forwards" }).onfinish = () => (thrown = null);
   };
 
-  type Item = { key: string; device: Device | null; headset?: Headset; w: number; ratio: number };
-  /** Los cascos van justo detrás del equipo que los tiene; así, al cambiar, se deslizan. */
-  const row = $derived.by<Item[]>(() => {
-    if (!s) return [];
-    const items: Item[] = [];
-    const size = (name: string) => ({ w: art[name]!.w, ratio: bodyRatio(name) });
-    const wear = (h: Headset) => items.push({ key: h.address, device: null, headset: h, ...size(cans(h)) });
-    const add = (device: Device | null, d: Snapshot["me"] | Device) => {
-      items.push({ key: d.id, device, ...size(drawing(d)) });
-      for (const h of s!.headsets) if (h.on === d.id) wear(h);
-    };
-    add(null, s.me);
-    for (const d of s.devices) add(d, d);
-    for (const h of s.headsets) if (!items.some((i) => i.headset === h)) wear(h);
-    return items;
-  });
-
-  // La foto de familia se encuadra sola: todos los equipos, lo más grandes que quepan.
-  const GAP = 46, CAPTION = 84;
-  let w = $state(1000), h = $state(400);
   const narrow = new MediaQuery("max-width: 700px");
-  const k = $derived.by(() => {
-    if (!row.length) return 1;
-    const extra = s?.devices.length ? 0 : 360;
-    const width = row.reduce((n, i) => n + i.w, 0) + GAP * (row.length - 1) + extra;
-    const height = Math.max(...row.map((i) => i.w / i.ratio));
-    const tall = (h - CAPTION - 16) / height;
-    // En un móvil la fila se desliza: manda el alto, sin que un equipo llene la pantalla.
-    if (narrow.current) return Math.min(tall, (w * .74) / Math.max(...row.map((i) => i.w)));
-    return Math.min(1.32, Math.max(.5, Math.min((w - 72) / width, tall)));
-  });
+  const looks: { id: View; icon: string; title: string }[] = [
+    { id: "row", icon: "devices", title: "En fila" }, { id: "grid", icon: "squares-four", title: "En cuadrícula" }, { id: "list", icon: "list-bullets", title: "En lista" },
+  ];
+  let look = $state<View>(looks.find((l) => l.id === localStorage.getItem("vista"))?.id ?? "row");
+  /** Cada aparato viaja de su sitio en una vista al que tiene en la otra. */
+  function show(next: View) {
+    localStorage.setItem("vista", next);
+    const change = () => flushSync(() => (look = next));
+    if (!document.startViewTransition || prefersReducedMotion.current) return change();
+    const all = [...document.querySelectorAll<HTMLElement>(".slot")];
+    // Solo los que se ven: los demás saldrían volando por encima del resto de la ventana.
+    const tag = () => {
+      const s = document.querySelector(".stage")!.getBoundingClientRect(), bottom = Math.min(s.bottom, innerHeight);
+      all.forEach((el, i) => {
+        const r = el.getBoundingClientRect();
+        el.querySelector<HTMLElement>(".body")!.style.viewTransitionName = r.top < bottom && r.bottom > s.top && r.left < s.right && r.right > s.left ? `equipo-${i}` : "";
+      });
+    };
+    tag();
+    void document.startViewTransition(() => { change(); tag(); }).finished.then(() => {
+      for (const el of all) el.querySelector<HTMLElement>(".body")?.style.removeProperty("view-transition-name");
+    });
+  }
 
   /** Hay una versión nueva que no se va a instalar sola. */
   const news = $derived(s?.me.update?.stage === "manual" || (s?.me.update?.stage === "ready" && !s.me.update.auto));
@@ -123,7 +120,7 @@
 
   function dropHeadset(h: Headset, x: number, y: number) {
     const to = deviceAt(x, y);
-    over = null; dragging = null;
+    drop();
     if (to && to !== h.on) moveHeadset(h, to);
   }
   async function moveHeadset(h: Headset, to: string) {
@@ -139,13 +136,21 @@
 
 <svelte:window onclick={() => (menu = false)} onkeydown={(e) => { if (e.key === "Escape") menu = false; }} />
 
+{#snippet choose()}
+  <div class="looks" role="radiogroup" aria-label="Cómo ver los equipos">
+    {#each looks as l (l.id)}
+      <button role="radio" aria-checked={look === l.id} aria-label={l.title} title={l.title} class={{ on: look === l.id }} onclick={() => show(l.id)}><Icon name={l.icon} size={17} /></button>
+    {/each}
+  </div>
+{/snippet}
+
 {#if s}
   <main class={{ side }}>
     <div class="view">
       <header data-tauri-drag-region>
         <div class="who">
-          <button class="btn" aria-haspopup="menu" aria-expanded={menu} onclick={(e) => { e.stopPropagation(); menu = !menu; }}>
-            <Icon name={view.icon} size={17} />{narrow.current ? view.title : `Visible para ${view.id === "hidden" ? "nadie" : view.title.toLowerCase()}`}<Icon name="caret-down" size={11} />
+          <button class="btn" aria-label="Visible para {view.id === "hidden" ? "nadie" : view.title.toLowerCase()}" aria-haspopup="menu" aria-expanded={menu} onclick={(e) => { e.stopPropagation(); menu = !menu; }}>
+            <Icon name={view.icon} size={17} /><span class="long">Visible para {view.id === "hidden" ? "nadie" : view.title.toLowerCase()}</span><span class="short">{view.title}</span><Icon name="caret-down" size={11} />
           </button>
           {#if menu}
             <div class="menu" role="menu" transition:scale={{ start: .94, duration: ms(160), easing: cubicOut }}>
@@ -161,40 +166,17 @@
         {#if s.me.lanHidden}<p class="hush"><Icon name="warning-circle" size={17} /><span>La VPN de este equipo tapa tu red local. <span class="soft">Permite en ella el acceso a la red local para ver a los demás.</span></span></p>
         {:else if bridge.demo}<p class="demo">Demo con equipos simulados</p>{/if}
         <div class="right">
-          <button class="btn main" onclick={() => (open = { kind: "pair" })}><Icon name="plus" size={14} />Añadir</button>
+          {#if !narrow.current && s.devices.length}{@render choose()}{/if}
+          <button class="btn main add" aria-label="Añadir equipo" onclick={() => (open = { kind: "pair" })}><Icon name="plus" size={14} /><span>Añadir</span></button>
           <button class="btn round" aria-label={news ? "Ajustes de este equipo. Hay una versión nueva" : "Ajustes de este equipo"} onclick={() => (open = open?.kind === "settings" ? null : { kind: "settings" })}><Icon name="gear-six" size={19} />{#if news}<b class="news"></b>{/if}</button>
         </div>
       </header>
 
-      <section class="stage" aria-label="Equipos" bind:clientWidth={w} bind:clientHeight={h} style="--k:{k}">
-        <div class="row">
-          {#each row as item (item.key)}
-            <div class={["slot", { top: item.headset && dragging === item.headset }]} style="width:{item.w * k}px" animate:flip={{ duration: ms(620), easing: cubicInOut }}
-              in:scale={{ duration: ms(500), start: .8, easing: cubicOut }}>
-              {#if item.headset}
-                <HeadsetView headset={item.headset} place={nameOf(item.headset.on)}
-                  onopen={() => (open = { kind: "headset", id: item.headset!.address })}
-                  ondrag={(x, y) => { dragging = item.headset!; const id = deviceAt(x, y); over = id && id !== item.headset!.on && item.headset!.known.includes(id) ? id : null; }}
-                  ondrop={(x, y) => dropHeadset(item.headset!, x, y)} />
-              {:else}
-                <DeviceView device={item.device} me={s.me} over={over === item.key} chosen={device?.id === item.key}
-                  dim={dragging !== null && (dragging === "files" ? !item.device?.online : !dragging.known.includes(item.key))}
-                  hint={dragging === "files" ? "Enviar aquí" : "Escuchar aquí"} icon={dragging === "files" ? "arrow-down" : ""}
-                  transfers={s.transfers.filter((t) => t.device === item.key)}
-                  onopen={() => (open = item.device ? { kind: "device", id: item.key } : { kind: "settings" })} />
-              {/if}
-            </div>
-          {/each}
-          {#if !s.devices.length}
-            <div class="hello">
-              <Logo />
-              <h1>Trae aquí tus otros equipos</h1>
-              <p class="soft">Instala NexoDrop en ellos y conéctalos a la misma red. Podrás pasarles archivos, copiar en uno y pegar en otro, y turnarte los cascos.</p>
-              <button class="btn main big" onclick={() => (open = { kind: "pair" })}><Icon name="plus" size={15} />Añadir equipo</button>
-            </div>
-          {/if}
-        </div>
-      </section>
+      {#if narrow.current && s.devices.length}<div class="bar"><h2>Equipos</h2>{@render choose()}</div>{/if}
+      <Stage {s} view={s.devices.length ? look : "row"} narrow={narrow.current} {over} {dragging} {at} chosen={device?.id ?? headset?.address ?? null} {nameOf} {run} {aim}
+        add={() => (open = { kind: "pair" })}
+        onopen={(kind, id) => (open = id === s!.me.id ? { kind: "settings" } : { kind, id })}
+        ondrag={(h, x, y) => { dragging = h; at = { x, y }; aim(); }} ondrop={dropHeadset} />
 
       <Recent {s} {run} />
       {#if bridge.demo}<p class="demo end">Demo con equipos simulados</p>{/if}
@@ -219,12 +201,14 @@
   .view { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; transition: padding .42s var(--out); }
   @media (min-width: 701px) { .side .view { padding-right: 352px; } }
 
-  header { position: relative; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px 0 16px; min-height: 52px; }
+  header { position: relative; z-index: 5; container-type: inline-size; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 10px; padding: 12px 16px 0 16px; min-height: 52px; }
   :global([data-os="macos"]) header { padding-left: 86px; }
-  .right { display: flex; gap: 8px; }
+  .right { order: 1; display: flex; gap: 8px; }
   .demo { position: absolute; left: 50%; translate: -50% 0; font-size: 14px; color: var(--soft); white-space: nowrap; pointer-events: none; }
-  .end { display: none; }
-  .hush { flex: 0 1 auto; display: flex; align-items: center; gap: 9px; padding: 7px 16px 7px 12px; border-radius: 18px; background: var(--card); box-shadow: var(--lift); font-size: 14px; line-height: 1.3; }
+  .end, .short, .side .demo { display: none; }
+  /* Un aviso largo va debajo, en su propia línea, mientras no quepa entre los botones. */
+  header::before { content: ""; order: 2; flex: 0 0 100%; }
+  .hush { order: 2; margin: 8px auto 0; display: flex; align-items: center; gap: 9px; padding: 7px 16px 7px 12px; border-radius: 18px; background: var(--card); box-shadow: var(--lift); font-size: 14px; line-height: 1.3; }
   .hush :global(svg), .hush :global(.icon) { flex: none; }
   .who { position: relative; }
   .menu { position: absolute; top: calc(100% + 8px); left: 0; width: 312px; padding: 6px; border-radius: 20px; background: var(--glass); -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--float); transform-origin: 20% 0; }
@@ -235,31 +219,27 @@
   .menu .soft { font-size: 14px; }
   .menu [aria-checked="true"] { color: var(--tint); }
 
-  .stage { position: relative; display: flex; overflow: auto hidden; scrollbar-width: none; }
-  .stage::-webkit-scrollbar { display: none; }
-  .row { display: flex; align-items: flex-end; gap: calc(46px * var(--k)); margin: auto; padding: 12px 36px 78px; }
-  .slot { flex: none; position: relative; transition: width .42s var(--out); }
-  .top { z-index: 9; }
-
-  .hello { width: 330px; margin-left: 30px; align-self: center; display: grid; justify-items: start; gap: 12px; }
-  .hello h1 { font-size: 32px; line-height: 1.08; font-weight: 700; letter-spacing: -.028em; }
-  .hello :global(.logo) { margin-bottom: 12px; }
-  .hello p { font-size: 16px; }
-  .hello .btn { margin-top: 6px; }
+  .looks { display: flex; padding: 2px; border-radius: 99px; background: var(--fill); }
+  .looks button { display: grid; place-items: center; width: 38px; height: 32px; border-radius: 99px; color: var(--soft); transition: color .15s; }
+  .looks button:hover { color: var(--ink); }
+  .looks .on { background: var(--thumb); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .16); }
+  .bar { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 0; }
+  .bar h2 { font-size: 22px; font-weight: 700; }
 
   .thrown { position: fixed; z-index: 60; height: 74px; pointer-events: none; }
   .toast { position: fixed; z-index: 70; left: 50%; bottom: 24px; translate: -50% 0; max-width: calc(100% - 32px); display: flex; align-items: center; gap: 9px; padding: 11px 18px 11px 14px; border-radius: 99px; background: var(--ink); color: var(--bg); font-weight: 560; box-shadow: 0 16px 40px -12px rgb(0 0 0 / .5); }
 
   @media (max-width: 700px) {
     .view { display: block; overflow-y: auto; }
-    .stage { height: 348px; scroll-snap-type: x proximity; }
-    .slot { scroll-snap-align: center; }
-    .row { padding-inline: 24px; }
     header .demo { display: none; }
-    header { flex-wrap: wrap; }
-    .hush { order: 3; flex: 1 0 100%; margin-top: 2px; }
     .end { display: block; position: static; translate: none; text-align: center; padding: 0 0 26px; }
-    .hello { width: 250px; margin-left: 20px; }
-    .hello h1 { font-size: 25px; }
+  }
+  /* La cabecera se aprieta según lo que le dejen el panel y los botones de ventana del Mac. */
+  @container (min-width: 1360px) { .hush { order: 0; margin-top: 0; } }
+  @container (max-width: 620px) { .long, .demo { display: none; } .short { display: inline; } }
+  @container (max-width: 410px) { .add { width: 36px; padding: 0; } .add span { display: none; } }
+  @media (min-width: 701px) {
+    @container (max-width: 366px) { .short { display: none; } }
+    @container (max-width: 275px) { .looks { display: none; } }
   }
 </style>

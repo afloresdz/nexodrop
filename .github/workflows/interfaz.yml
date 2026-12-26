@@ -1,0 +1,39 @@
+name: Interfaz
+
+# A mano. Usa la interfaz de escritorio como una persona, con ratón y con teclado, sobre la demostración.
+# El Mac la dibuja con WebKit y Windows con Chromium: se prueba con los dos.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  interfaz:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { motor: webkit, os: macos-latest }
+          - { motor: chromium, os: windows-latest }
+    name: ${{ matrix.motor }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm install --no-save playwright@1.63.0
+      - run: npx playwright install ${{ matrix.motor }}
+      - run: npm run demo
+      - run: node pruebas/interfaz.cjs ${{ matrix.motor }} fotos
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: fotos-${{ matrix.motor }}
+          path: apps/desktop/fotos

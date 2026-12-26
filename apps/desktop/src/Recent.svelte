@@ -92,7 +92,8 @@
   .none p { max-width: 46ch; }
   .none .btn { color: var(--ink); }
   @media (max-width: 700px) {
-    header { padding: 0 18px; }
+    header { gap: 12px; padding: 0 18px; }
+    .tabs button { padding: 0 9px; }
     ul { padding: 12px 18px 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 12px; overflow: visible; }
     li { width: auto; height: 172px; }
     .wide { grid-column: 1 / -1; width: auto; }

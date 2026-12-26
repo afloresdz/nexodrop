@@ -1,6 +1,6 @@
 <script lang="ts" module>
   const all = import.meta.glob<string>([
-    "/node_modules/@phosphor-icons/core/assets/bold/{plus,x,check,caret-right,caret-down,arrow-down}-bold.svg",
+    "/node_modules/@phosphor-icons/core/assets/bold/{plus,x,check,caret-right,caret-left,caret-down,arrow-down,devices,squares-four,list-bullets,paper-plane-tilt}-bold.svg",
     "/node_modules/@phosphor-icons/core/assets/regular/{gear-six,copy,link-simple,folder-open,folder-simple,file,download-simple}.svg",
     "/node_modules/@phosphor-icons/core/assets/fill/{eye,eye-slash,globe-hemisphere-west,lightning,warning-circle}-fill.svg",
   ], { eager: true, query: "?raw", import: "default" });

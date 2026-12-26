@@ -34,8 +34,18 @@ export function demoBridge(): Bridge {
     ],
     prompts: [],
   };
-  // Escenas sueltas para diseñar y revisar: #vacio, #pide, #perdida, #sin-conexion, #fuera, #vpn, #nueva, #a-mano. Y #readme, solo con lo que ya funciona.
-  if (location.hash === "#readme") Object.assign(s.devices[2]!, { name: "Galaxy S25", platform: "android", look: "galaxy-s", prefs });
+  // Escenas sueltas para diseñar y revisar: #vacio, #muchos, #pide, #perdida, #sin-conexion, #fuera, #vpn, #nueva, #a-mano. Y #readme y #readme-muchos, solo con lo que ya funciona.
+  const real = location.hash.startsWith("#readme");
+  if (real) Object.assign(s.devices[2]!, { name: "Galaxy S25", platform: "android", look: "galaxy-s", prefs });
+  if (/muchos$/.test(location.hash)) {
+    const more: [string, string, Device["platform"], Device["form"], string, number | null, boolean][] = [
+      real ? ["h1", "Tablet del salón", "android", "tablet", "tablet", 88, true] : ["h1", "iPad del salón", "ios", "tablet", "ipad-pro", 88, true], ["h2", "Portátil del trabajo", "windows", "laptop", "thinkpad", 37, true],
+      ["h3", "iMac del estudio", "macos", "desktop", "imac", null, true], ["h4", "Galaxy de Marta", "android", "phone", "galaxy-ultra", 71, true],
+      ["h5", "Mac mini", "macos", "desktop", "mac-mini", null, true], ["h6", "Consola", "windows", "desktop", "steam-deck", 52, false],
+      ["h7", "Servidor de casa", real ? "windows" : "linux", "desktop", "torre-malla", null, true], ["h8", "Tablet de los niños", "android", "tablet", "galaxy-tab", 12, false],
+    ];
+    for (const [id, name, platform, form, look, battery, online] of more) s.devices.push({ id, name, platform, form, look, customLook: false, battery, charging: false, trusted: true, family: true, online, via: null, prefs });
+  }
   if (location.hash === "#vacio") Object.assign(s, { devices: [], headsets: [], clips: [], transfers: [] });
   if (location.hash === "#sin-conexion") s.devices.forEach((d, i) => (d.online = i === 0));
   if (location.hash === "#fuera") { s.devices[0]!.via = "tailscale"; s.devices[1]!.via = "vpn"; }
