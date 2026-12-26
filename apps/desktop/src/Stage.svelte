@@ -129,10 +129,14 @@
       last = now;
       const box = view !== "row" && narrow ? stage.parentElement!.parentElement! : stage, r = box.getBoundingClientRect();
       if (!at || at.y < r.top || at.y > r.bottom) return;
-      const push = (p: number, from: number, to: number) => (p < from + 64 ? p - from - 64 : p > to - 64 ? p - to + 64 : 0) * 20 * time;
+      const push = (p: number, from: number, to: number) => (p < from + 64 ? p - from - 64 : p > to - 64 ? p - to + 64 : 0) * 14 * time;
       const [left, top] = [box.scrollLeft, box.scrollTop];
       if (view === "row") box.scrollLeft += push(at.x, r.left, r.right);
-      else box.scrollTop += push(at.y, r.top, r.bottom);
+      else {
+        const go = push(at.y, r.top, r.bottom);
+        // En una ventana estrecha baja la página entera. Pasado el último equipo ya no hay dónde soltar nada.
+        box.scrollTop += box === stage ? go : Math.min(go, Math.max(0, stage.getBoundingClientRect().bottom - r.bottom));
+      }
       const dx = box.scrollLeft - left, dy = box.scrollTop - top;
       if (dx || dy) { slid = { x: slid.x + dx, y: slid.y + dy }; aim(); }
     });

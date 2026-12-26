@@ -66,6 +66,8 @@ async function files(b, view, w, h) {
   // Se deja en el borde, y la escena se mueve hasta que aparece el equipo.
   await drag(p, "dragover", ...(view === "row" ? [w - 12, 240] : [w / 2, end - 10]));
   const seen = await soon(async () => { const [x, y] = await mid(to); return view === "row" ? x < w - 90 : y < end - 70; });
+  // Quien arrastra tarda en reaccionar: aunque la escena siga, los últimos equipos no se pueden ir de la vista.
+  await p.waitForTimeout(700);
   // Fuera del borde la escena se para, y ya se puede apuntar.
   await drag(p, "dragover", w / 2, view === "row" ? 240 : (Math.max(box.y, 0) + end) / 2); await p.waitForTimeout(300);
   await drag(p, "dragover", ...(await mid(to)));
