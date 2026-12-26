@@ -10,6 +10,11 @@ const ok = (what, yes, extra = "") => { if (!yes) bad++; console.log(yes ? "bien
 const mid = async (l) => { const r = await l.boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
 /** Espera a que acabe lo que se esté moviendo: en una máquina lenta tarda más. */
 const settle = (p) => p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+/** Da tiempo a que ocurra lo que tiene que ocurrir, sin suponer cuánto tarda. Si no ocurre, es que no. */
+async function soon(yes, ms = 12000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 60))) if (await yes()) return true;
+  return false;
+}
 const left = (p) => p.locator(".stage").evaluate((e) => e.scrollLeft);
 
 async function open(b, scene, width, height, view = "row", os = "") {
@@ -59,15 +64,14 @@ async function files(b, view, w, h) {
   const end = Math.min(box.y + box.height, h);
   // Se deja en el borde, y la escena se mueve hasta que aparece el equipo.
   await drag(p, "dragover", ...(view === "row" ? [w - 12, 240] : [w / 2, end - 10]));
-  for (let i = 0; i < 60; i++) {
-    await p.waitForTimeout(80);
-    const [x, y] = await mid(to);
-    if (view === "row" ? x < w - 90 : y < end - 70) break;
-  }
-  await drag(p, "dragover", ...(await mid(to))); await p.waitForTimeout(150);
-  const hint = (await to.innerText()).includes("Enviar aquí");
-  await drag(p, "drop", ...(await mid(to))); await p.waitForTimeout(500);
-  ok(`${view} ${w}: archivo soltado en un equipo que no se veía`, hint && (await p.locator("section[aria-label=Reciente]").innerText()).includes("hola.txt"));
+  const seen = await soon(async () => { const [x, y] = await mid(to); return view === "row" ? x < w - 90 : y < end - 70; });
+  // Fuera del borde la escena se para, y ya se puede apuntar.
+  await drag(p, "dragover", w / 2, view === "row" ? 240 : (Math.max(box.y, 0) + end) / 2); await p.waitForTimeout(300);
+  await drag(p, "dragover", ...(await mid(to)));
+  const hint = await soon(async () => (await to.innerText()).includes("Enviar aquí"));
+  await drag(p, "drop", ...(await mid(to)));
+  const sent = await soon(async () => (await p.locator("section[aria-label=Reciente]").innerText()).includes("hola.txt"));
+  ok(`${view} ${w}: archivo soltado en un equipo que no se veía`, seen && hint && sent, seen && hint && sent ? "" : JSON.stringify({ seen, hint, sent }));
   await p.close();
 }
 
@@ -75,10 +79,11 @@ async function headsets(b, view) {
   const p = await open(b, "", 1080, 720, view), body = p.locator(".headset .body").first(), mac = p.locator('[data-device="a1mac"]');
   const place = () => p.evaluate(() => [...document.querySelectorAll(".slot")].findIndex((e) => e.querySelector(".headset")));
   const was = await place(), [x, y] = await mid(body);
-  await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x - 20, y, { steps: 3 }); await p.mouse.move(...(await mid(mac.locator(".body"))), { steps: 12 }); await p.waitForTimeout(200);
-  const hint = (await mac.innerText()).includes("Escuchar aquí");
-  await p.mouse.up(); await p.waitForTimeout(2200);
-  ok(`${view}: los cascos pasan de un equipo a otro`, hint && was !== (await place()));
+  await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x - 20, y, { steps: 3 }); await p.mouse.move(...(await mid(mac.locator(".body"))), { steps: 12 });
+  const hint = await soon(async () => (await mac.innerText()).includes("Escuchar aquí"));
+  await p.mouse.up();
+  const moved = await soon(async () => was !== (await place()));
+  ok(`${view}: los cascos pasan de un equipo a otro`, hint && moved, hint && moved ? "" : JSON.stringify({ hint, moved }));
   await p.close();
 }
 async function follow(b) {
@@ -104,9 +109,8 @@ async function looks(b) {
   await p.locator('[data-device="h1"]').click(); await p.waitForTimeout(900);
   ok("pulsar una línea abre ese equipo", (await p.locator(".panel h1").innerText()) === "iPad del salón");
   await p.keyboard.press("Escape"); await p.getByRole("radio", { name: "En fila" }).click(); await p.waitForTimeout(1000);
-  await p.locator('[data-device="b2pc"]').click(); await p.waitForTimeout(1400);
-  const r = await p.locator('[data-device="b2pc"]').boundingBox();
-  ok("con el panel abierto, el elegido sigue a la vista", r.x >= 0 && r.x + r.width <= 1080 - 352);
+  await p.locator('[data-device="b2pc"]').click(); await p.waitForTimeout(1000);
+  ok("con el panel abierto, el elegido sigue a la vista", (await p.locator(".panel").count()) === 1 && (await soon(async () => { const r = await p.locator('[data-device="b2pc"]').boundingBox(); return r.x >= 0 && r.x + r.width <= 1080 - 352; })));
   await p.close();
 }
 
