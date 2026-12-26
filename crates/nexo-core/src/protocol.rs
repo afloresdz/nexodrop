@@ -132,8 +132,12 @@ pub(crate) enum PairMsg {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) enum OfferReply {
-    /// Bytes que el receptor ya tiene de cada archivo, para reanudar.
-    Accept { offsets: Vec<u64> },
+    /// Bytes que el receptor ya tiene de cada archivo, para reanudar. Con `tcp`, los espera también en ese puerto.
+    Accept {
+        offsets: Vec<u64>,
+        #[serde(default)]
+        tcp: Option<u16>,
+    },
     Decline,
     Done,
     Failed(String),

@@ -10,6 +10,7 @@ mod discovery;
 mod engine;
 mod error;
 mod family;
+mod fast;
 mod files;
 mod headset;
 mod identity;

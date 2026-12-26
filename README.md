@@ -95,7 +95,7 @@ El iPhone llegará más adelante. [Aquí está lo que permite cada sistema](docs
 - **De equipo a equipo.** Los archivos no pasan por ningún servidor de NexoDrop: van por tu red local o, fuera de casa, por tu propia VPN.
 - **Estar en la misma red no da acceso.** Ni en la misma VPN. Solo entran los equipos emparejados, y solo los tuyos saben en qué
   direcciones encontrarte.
-- **Cifrado siempre.** QUIC con TLS 1.3, y cada equipo comprueba la clave del otro en cada conexión.
+- **Cifrado siempre.** TLS 1.3 en todo lo que viaja, y cada equipo comprueba la clave del otro en cada conexión.
 - **Tú decides quién entra.** Un equipo sin emparejar no puede ver tu portapapeles, y sus archivos esperan a que los aceptes.
 - **Si pierdes uno, fuera de todos.** Al quitar un equipo de los tuyos, los demás dejan de confiar en él. El que esté apagado se
   entera al volver.
@@ -134,7 +134,7 @@ Un solo motor en Rust lleva la red, el cifrado, los archivos, el portapapeles y 
 flowchart LR
   E["Mac y Windows<br>Tauri y Svelte"] --> M
   A["Android<br>Kotlin y Compose"] --> M
-  M(["nexo-core<br>motor en Rust"]) <-->|"QUIC y TLS 1.3<br>por tu red"| O(["El motor<br>del otro equipo"])
+  M(["nexo-core<br>motor en Rust"]) <-->|"QUIC y TCP con TLS 1.3<br>por tu red"| O(["El motor<br>del otro equipo"])
 ```
 
 ## Compilar

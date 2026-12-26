@@ -15,7 +15,8 @@ use std::{
 use bytes::Bytes;
 use quinn::{Connection, RecvStream, SendStream, VarInt};
 use tokio::{
-    sync::{Semaphore, mpsc},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    sync::mpsc,
     task::JoinSet,
 };
 use tokio_util::sync::CancellationToken;
@@ -23,22 +24,28 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     engine::{Event, Nexo, State, now_ms},
     error::{Error, Result},
+    fast::{Door, Line, WORTH_IT},
     files::{self, Local, Shared, Source},
     identity::DeviceId,
+    network::Via,
     pairing::random_u64,
     protocol::{FileHead, LIMIT_TRUSTED, MAX_FILES, OfferReply, OfferedFile, Request},
     snapshot::{PromptKind, TransferState, TransferView},
     store::Visibility,
-    transport::{recv_msg, send_msg},
+    transport::{frame, recv_msg, send_msg},
 };
 
 const CHUNK: usize = 512 << 10;
 const PARALLEL: usize = 4;
-/// Bloques en espera entre el disco y la red. Bastan para que ninguno de los dos pare al otro.
-const AHEAD: usize = 4;
+/// Bloques en espera entre el disco y la red, para que ninguno de los dos pare al otro.
+const AHEAD: usize = 8;
 /// En cuántos tramos se parte un envío para dibujar su velocidad.
 const STRETCHES: usize = 60;
 const CANCELLED: VarInt = VarInt::from_u32(7);
+/// Quien cancela lo corta todo a la vez, y el aviso de que ha cancelado puede no ser lo primero que llega.
+const GRACE: Duration = Duration::from_secs(1);
+/// Cuánto se va directamente por QUIC a quien no dejó entrar por TCP.
+const SHUT: Duration = Duration::from_secs(120);
 
 pub(crate) struct Transfer {
     id: u64,
@@ -162,7 +169,7 @@ impl Nexo {
                     t.size = sources.iter().map(|s| s.offered.size).sum();
                 });
                 let conn = n.connect(to).await?;
-                n.push(&conn, id, sources, &done, &cancel).await
+                n.push(&conn, to, id, sources, &done, &cancel).await
             };
             let res = tokio::select! {
                 r = work => r,
@@ -184,8 +191,20 @@ impl Nexo {
         self.touch();
     }
 
+    /// El camino rápido, si se puede. Si no, se recuerda para no volver a esperar en cada envío.
+    pub(crate) async fn enter(&self, conn: &Connection, to: DeviceId, port: u16) -> Option<Line> {
+        match self.0.transport.enter(conn, to, port).await {
+            Ok(line) => Some(line),
+            Err(e) => {
+                tracing::debug!("{to:?}: los archivos van por QUIC: {e}");
+                self.state().shut.insert(to, Instant::now());
+                None
+            }
+        }
+    }
+
     async fn push(
-        &self, conn: &Connection, id: u64, sources: Vec<Source>, done: &Arc<AtomicU64>, cancel: &CancellationToken,
+        &self, conn: &Connection, to: DeviceId, id: u64, sources: Vec<Source>, done: &Arc<AtomicU64>, cancel: &CancellationToken,
     ) -> Result<()> {
         let (mut send, mut recv) = conn.open_bi().await?;
         // Si cancelamos, el futuro se descarta y el otro extremo ve este código.
@@ -194,31 +213,44 @@ impl Nexo {
         let files = sources.iter().map(|s| s.offered.clone()).collect();
         send_msg(guard.send, &Request::Offer { transfer: id, name, files }).await?;
 
-        let offsets = match recv_msg(&mut recv, LIMIT_TRUSTED).await? {
-            OfferReply::Accept { offsets } if offsets.len() == sources.len() => offsets,
+        let (offsets, tcp) = match recv_msg(&mut recv, LIMIT_TRUSTED).await? {
+            OfferReply::Accept { offsets, tcp } if offsets.len() == sources.len() => (offsets, tcp),
             OfferReply::Failed(e) => return Err(Error::Remote(e)),
             _ => return Err(Error::Declined),
         };
         self.update(id, |t| t.begin(offsets.iter().sum()));
         self.start_meter();
 
-        let slots = Arc::new(Semaphore::new(PARALLEL));
+        let tcp = tcp.filter(|_| !self.state().shut.get(&to).is_some_and(|t| t.elapsed() < SHUT));
+        let queue: Vec<_> = sources.into_iter().zip(offsets).enumerate().rev().collect();
+        let lanes = queue.len().min(PARALLEL);
+        let queue = Arc::new(Mutex::new(queue));
         let mut jobs = JoinSet::new();
-        for (index, (source, offset)) in sources.into_iter().zip(offsets).enumerate() {
-            let (conn, slots, done) = (conn.clone(), slots.clone(), done.clone());
+        for _ in 0..lanes {
+            let (n, conn, queue, done) = (self.clone(), conn.clone(), queue.clone(), done.clone());
             jobs.spawn(async move {
-                let _slot = slots.acquire().await;
-                let head = FileHead { transfer: id, index: index as u32 };
-                push_file(&conn, head, source, offset, &done).await
+                let mut line = match tcp {
+                    Some(port) => n.enter(&conn, to, port).await,
+                    None => None,
+                };
+                loop {
+                    let next = queue.lock().unwrap().pop();
+                    let Some((index, (source, offset))) = next else { break };
+                    let head = FileHead { transfer: id, index: index as u32 };
+                    push_file(&conn, line.as_mut(), head, source, offset, &done).await?;
+                }
+                // Se cierra al final del todo: cerrar antes podría descartar lo que aún va de camino.
+                Ok::<_, Error>(line)
             });
         }
+        let mut lines = Vec::new();
         let verdict = recv_msg::<OfferReply>(&mut recv, LIMIT_TRUSTED);
         tokio::pin!(verdict);
         let outcome = loop {
             tokio::select! {
                 v = &mut verdict => break v?,
                 Some(job) = jobs.join_next() => match job {
-                    Ok(Ok(())) => {}
+                    Ok(Ok(line)) => lines.extend(line),
                     // El receptor explica el motivo por el canal de control: tiene prioridad.
                     Ok(Err(e)) => match tokio::time::timeout(Duration::from_secs(2), &mut verdict).await {
                         Ok(Ok(v)) => break v,
@@ -239,8 +271,9 @@ impl Nexo {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn receive_offer(
-        &self, from: DeviceId, mut send: SendStream, mut recv: RecvStream, id: u64, name: String,
+        &self, from: DeviceId, conn: Connection, mut send: SendStream, mut recv: RecvStream, id: u64, name: String,
         offered: Vec<OfferedFile>,
     ) -> Result<()> {
         let (prefs, visible, downloads) = {
@@ -286,19 +319,40 @@ impl Nexo {
             let offsets: Vec<u64> = plans.iter().map(|p| p.offset).collect();
             let expected = plans.len();
             let (results, mut finished) = mpsc::unbounded_channel();
-            let incoming = Incoming { files: plans, done: done.clone(), cancel: cancel.clone(), results };
-            self.state().incoming.insert((from, id), Arc::new(incoming));
-            self.update(id, |t| t.begin(offsets.iter().sum()));
+            let incoming = Arc::new(Incoming { files: plans, done: done.clone(), cancel: cancel.clone(), results });
+            self.state().incoming.insert((from, id), incoming.clone());
+            let resumed = offsets.iter().sum();
+            self.update(id, |t| t.begin(resumed));
             self.start_meter();
-            send_msg(&mut send, &OfferReply::Accept { offsets }).await?;
+            // Fuera de la red local, TCP no gana nada y puede haber quien lo corte.
+            let door = if size.saturating_sub(resumed) >= WORTH_IT && self.via_of(&conn) == Via::Lan {
+                let door = self.0.transport.open_door(&conn, from).await;
+                door.inspect_err(|e| tracing::debug!("sin puerta TCP para {from:?}: {e}")).ok()
+            } else {
+                None
+            };
+            let tcp = door.as_ref().and_then(Door::port);
+            send_msg(&mut send, &OfferReply::Accept { offsets, tcp }).await?;
 
-            let closed = send.stopped();
+            let open = async {
+                match door {
+                    Some(door) => attend(door, id, incoming).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::pin!(open);
+            // Al cancelar también se corta esto: se da tiempo a que `gone` lo aclare.
+            let closed = async {
+                let _ = send.stopped().await;
+                tokio::time::sleep(GRACE).await;
+            };
             tokio::pin!(closed);
             let mut paths = Vec::with_capacity(expected);
             while paths.len() < expected {
                 tokio::select! {
                     r = finished.recv() => paths.push(r.expect("el emisor vive en `incoming`")?),
                     _ = &mut closed => return Err(Error::Lost),
+                    never = &mut open => match never {},
                 }
             }
             Ok(paths)
@@ -340,25 +394,15 @@ impl Nexo {
     }
 
     pub(crate) async fn receive_file(&self, from: DeviceId, mut recv: RecvStream) {
-        let Ok(Ok(head)) =
-            tokio::time::timeout(Duration::from_secs(10), recv_msg::<FileHead>(&mut recv, 1024)).await
-        else {
-            return;
-        };
+        let Ok(Ok(Some(head))) = tokio::time::timeout(Duration::from_secs(10), next_head(&mut recv)).await else { return };
         let incoming = self.state().incoming.get(&(from, head.transfer)).cloned();
         let Some(incoming) = incoming else { return };
-        let Some(plan) = incoming.files.get(head.index as usize) else { return };
-        if plan.claimed.swap(true, Relaxed) {
-            return;
-        }
-        let res = tokio::select! {
-            r = pull_file(&mut recv, plan, &incoming.done, &incoming.cancel) => r,
+        tokio::select! {
+            _ = take(&mut recv, &incoming, head.index) => {}
             _ = incoming.cancel.cancelled() => {
                 let _ = recv.stop(CANCELLED);
-                return;
             }
-        };
-        let _ = incoming.results.send(res);
+        }
     }
 
     // ---- Seguimiento ----------------------------------------------------------
@@ -464,31 +508,114 @@ impl Drop for ResetOnDrop<'_> {
     }
 }
 
-async fn push_file(conn: &Connection, head: FileHead, src: Source, offset: u64, done: &Arc<AtomicU64>) -> Result<()> {
+/// Atiende la puerta mientras dura el envío. Por cada línea llegan varios archivos, uno detrás de otro.
+async fn attend(door: Door, transfer: u64, incoming: Arc<Incoming>) -> std::convert::Infallible {
+    let door = Arc::new(door);
+    let mut lines = JoinSet::new();
+    loop {
+        tokio::select! {
+            // El tope es por si en la red hay alguien llamando sin parar: a él no se le abre, pero cuesta comprobarlo.
+            tcp = door.knock(), if lines.len() < 4 * PARALLEL => match tcp {
+                Ok(tcp) => {
+                    let (door, incoming) = (door.clone(), incoming.clone());
+                    lines.spawn(async move {
+                        let mut line = match door.admit(tcp).await {
+                            Ok(line) => line,
+                            Err(e) => return tracing::debug!("no se abre la puerta: {e}"),
+                        };
+                        while let Ok(Some(head)) = next_head(&mut line).await {
+                            if head.transfer != transfer || !take(&mut line, &incoming, head.index).await {
+                                break;
+                            }
+                        }
+                    });
+                }
+                Err(e) => {
+                    tracing::debug!("puerta TCP: {e}");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            },
+            Some(_) = lines.join_next() => {}
+        }
+    }
+}
+
+/// Recibe un archivo y da cuenta de cómo ha ido. Devuelve si detrás puede venir otro.
+async fn take(from: &mut (impl AsyncRead + Unpin), incoming: &Incoming, index: u32) -> bool {
+    let Some(plan) = incoming.files.get(index as usize) else { return false };
+    if plan.claimed.swap(true, Relaxed) {
+        return false;
+    }
+    let res = pull_file(from, plan, &incoming.done, &incoming.cancel).await;
+    if matches!(res, Err(Error::Lost)) {
+        tokio::time::sleep(GRACE).await;
+    }
+    let ok = res.is_ok();
+    let _ = incoming.results.send(res);
+    ok
+}
+
+/// Qué archivo viene ahora, o `None` si no hay más.
+async fn next_head(from: &mut (impl AsyncRead + Unpin)) -> Result<Option<FileHead>> {
+    let mut len = [0; 4];
+    if from.read(&mut len[..1]).await.map_err(lost)? == 0 {
+        return Ok(None);
+    }
+    from.read_exact(&mut len[1..]).await.map_err(lost)?;
+    let len = u32::from_be_bytes(len) as usize;
+    if len > 1024 {
+        return Err(Error::Protocol(format!("cabecera de {len} bytes")));
+    }
+    let mut body = vec![0; len];
+    from.read_exact(&mut body).await.map_err(lost)?;
+    rmp_serde::from_slice(&body).map(Some).map_err(|e| Error::Protocol(e.to_string()))
+}
+
+/// Para la red, cualquier corte es lo mismo: lo que diga el sistema no ayuda a nadie.
+fn lost(_: std::io::Error) -> Error {
+    Error::Lost
+}
+
+async fn push_file(
+    conn: &Connection, line: Option<&mut Line>, head: FileHead, src: Source, offset: u64, done: &Arc<AtomicU64>,
+) -> Result<()> {
     let Source { offered, local } = src;
-    // Antes que el stream: si no se puede abrir, el motivo lo sabe este equipo y no el que recibe.
+    // Antes que nada: si no se puede abrir, el motivo lo sabe este equipo y no el que recibe.
     let file = tokio::task::spawn_blocking(move || match local {
         Local::Path(path) => File::open(path),
         Local::Open(open) => open(),
     })
     .await
     .map_err(|e| Error::Net(e.to_string()))??;
-    let mut send = conn.open_uni().await?;
-    send_msg(&mut send, &head).await?;
+    match line {
+        Some(line) => {
+            push_blocks(line, head, file, offered, offset, done).await?;
+            line.flush().await.map_err(lost)
+        }
+        None => {
+            let mut send = conn.open_uni().await?;
+            push_blocks(&mut send, head, file, offered, offset, done).await?;
+            Ok(send.finish()?)
+        }
+    }
+}
+
+async fn push_blocks(
+    to: &mut (impl AsyncWrite + Unpin), head: FileHead, file: File, offered: OfferedFile, offset: u64,
+    done: &Arc<AtomicU64>,
+) -> Result<()> {
+    to.write_all(&frame(&head)?).await.map_err(lost)?;
     let (tx, mut blocks) = mpsc::channel(AHEAD);
     let reader = tokio::task::spawn_blocking({
         let done = done.clone();
         move || read_blocks(file, &offered, offset, &tx, &done)
     });
     while let Some(block) = blocks.recv().await {
-        let n = block.len() as u64;
-        send.write_chunk(block).await?;
-        done.fetch_add(n, Relaxed);
+        to.write_all(&block).await.map_err(lost)?;
+        done.fetch_add(block.len() as u64, Relaxed);
     }
     let hash = reader.await.map_err(|e| Error::Net(e.to_string()))??;
-    send.write_all(hash.as_bytes()).await?;
-    send.finish()?;
-    Ok(())
+    to.write_all(hash.as_bytes()).await.map_err(lost)
 }
 
 /// Lee el archivo y calcula su huella en un hilo aparte, para que la red no espere al disco ni al revés.
@@ -515,14 +642,14 @@ fn read_blocks(
 }
 
 async fn pull_file(
-    recv: &mut RecvStream, plan: &Plan, done: &Arc<AtomicU64>, cancel: &CancellationToken,
+    from: &mut (impl AsyncRead + Unpin), plan: &Plan, done: &Arc<AtomicU64>, cancel: &CancellationToken,
 ) -> Result<PathBuf> {
     let (tx, blocks) = mpsc::channel(AHEAD);
     let writer = tokio::task::spawn_blocking({
         let (partial, offset, done, cancel) = (plan.partial.clone(), plan.offset, done.clone(), cancel.clone());
         move || write_blocks(&partial, offset, blocks, &done, &cancel)
     });
-    let received = pull_blocks(recv, plan.offered.size - plan.offset, tx, done).await;
+    let received = pull_blocks(from, plan.offered.size - plan.offset, tx, done).await;
     // Se espera al disco también si la red ha fallado: lo que ya ha llegado sirve para seguir luego.
     let hash = writer.await.map_err(|e| Error::Net(e.to_string()))??;
     if hash != received? {
@@ -537,36 +664,31 @@ async fn pull_file(
 
 /// Pasa al disco bloques llenos: la red entrega de paquete en paquete, y escribirlos así cuesta más que recibirlos.
 async fn pull_blocks(
-    recv: &mut RecvStream, mut left: u64, out: mpsc::Sender<Vec<u8>>, done: &AtomicU64,
+    from: &mut (impl AsyncRead + Unpin), mut left: u64, out: mpsc::Sender<Vec<u8>>, done: &AtomicU64,
 ) -> Result<[u8; 32]> {
     while left > 0 {
         let mut block = vec![0; left.min(CHUNK as u64) as usize];
         let mut n = 0;
-        let mut end = Ok(());
         while n < block.len() {
-            match recv.read(&mut block[n..]).await {
-                Ok(Some(k)) => {
+            match from.read(&mut block[n..]).await {
+                Ok(0) | Err(_) => break,
+                Ok(k) => {
                     n += k;
                     done.fetch_add(k as u64, Relaxed);
                 }
-                Ok(None) => {
-                    end = Err(Error::Lost);
-                    break;
-                }
-                Err(e) => {
-                    end = Err(e.into());
-                    break;
-                }
             }
         }
+        let cut = n < block.len();
         block.truncate(n);
         left -= n as u64;
         // Si el disco ha fallado, el motivo lo da quien escribe.
         out.send(block).await.map_err(|_| Error::Lost)?;
-        end?;
+        if cut {
+            return Err(Error::Lost);
+        }
     }
     let mut hash = [0; 32];
-    recv.read_exact(&mut hash).await?;
+    from.read_exact(&mut hash).await.map_err(lost)?;
     Ok(hash)
 }
 

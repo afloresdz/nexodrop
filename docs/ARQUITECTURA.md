@@ -32,6 +32,7 @@ para actuar. La app de Android implementa ese `Host` en Kotlin y reutiliza todo 
    uno. Se escriben en `.nexo-partial` y solo aparecen con su nombre cuando están completos y verificados. El motor parte cada
    envío en sesenta tramos y guarda a qué velocidad fue cada uno: es lo que dibuja el gráfico. Lo que ya estaba de un intento
    anterior no cuenta como velocidad. El disco va en su propio hilo, al leer y al escribir, para que la red no lo espere.
+   En la red local van por TCP (más abajo).
 7. **Portapapeles.** Reloj de Lamport que arranca en la hora del equipo. Solo desempata copias hechas con menos de cinco
    segundos de diferencia: fuera de eso vale la última en llegar, aunque un equipo tenga mal la hora. Tras escribir se relee
    lo escrito para no reenviarlo.
@@ -70,6 +71,12 @@ qué conexión quedarse, en `links.rs`.
   prueban con los datos del móvil.
 - **Fuera de la red local** no se turnan los cascos, y las imágenes copiadas de más de 1 MB no salen solas. Lo que la persona envía a
   propósito va siempre.
+- **En la red local, los archivos van por TCP**, con el mismo TLS y las mismas claves; todo lo demás sigue por QUIC. QUIC va sobre UDP,
+  y macOS lo atiende paquete a paquete, pasando cada uno por el cortafuegos y los filtros de red: en un M4 Pro eso llena un núcleo
+  a unos 35 MB/s. Al aceptar un envío de 2 MB o más, quien recibe abre un puerto para ese envío, solo en la dirección por la que ya
+  se hablan, y lo dice en la respuesta. Solo entra la clave de quien lo ofreció, y se cierra al acabar. Si quien envía no consigue
+  entrar en 1,5 s, los archivos van por QUIC y durante dos minutos no lo vuelve a intentar. Con una versión anterior, igual. Está en
+  `fast.rs`.
 - **Un paquete perdido no siempre es una red llena.** El control de congestión habitual (Cubic) frena un 30 % con cada pérdida, y por
   wifi se pierden paquetes sueltos con la red libre. El de `congestion.rs` es Cubic, pero solo frena si además los paquetes esperan en
   cola, si se pierde más del 2 % o si la red avisa. BBR también llenaba el enlace en las pruebas, pero tirando uno de cada cuatro

@@ -106,8 +106,8 @@ impl ClientCertVerifier for PeerVerifier {
 
 pub(crate) struct Transport {
     endpoint: Endpoint,
-    identity: Arc<Identity>,
-    provider: Arc<CryptoProvider>,
+    pub identity: Arc<Identity>,
+    pub provider: Arc<CryptoProvider>,
     /// Para lo que entra por un túnel.
     far: Arc<quinn::ServerConfig>,
 }
@@ -118,12 +118,7 @@ impl Transport {
         // intercambio de claves poscuántico; está anotado en docs/ARQUITECTURA.md.
         #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let verifier = Arc::new(PeerVerifier { provider: provider.clone(), expected: None });
-        let mut tls = rustls::ServerConfig::builder_with_provider(provider.clone())
-            .with_protocol_versions(&[&rustls::version::TLS13])?
-            .with_client_cert_verifier(verifier)
-            .with_single_cert(vec![identity.cert.clone()], identity.private_key())?;
-        tls.alpn_protocols = vec![ALPN.into()];
+        let tls = server_tls(&identity, &provider, None, ALPN)?;
         let crypto = QuicServerConfig::try_from(tls).map_err(|e| Error::Net(e.to_string()))?;
         let mut server = quinn::ServerConfig::with_crypto(Arc::new(crypto));
         server.max_incoming(64);
@@ -188,20 +183,41 @@ impl Transport {
     }
 
     fn client_config(&self, expected: Option<DeviceId>, far: bool) -> Result<quinn::ClientConfig> {
-        let verifier = PeerVerifier { provider: self.provider.clone(), expected };
-        let mut tls = rustls::ClientConfig::builder_with_provider(self.provider.clone())
-            .with_protocol_versions(&[&rustls::version::TLS13])?
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(verifier))
-            .with_client_auth_cert(vec![self.identity.cert.clone()], self.identity.private_key())?;
-        tls.alpn_protocols = vec![ALPN.into()];
-        // Cada conexión comprueba la clave del otro extremo: sin reanudar sesiones.
-        tls.resumption = rustls::client::Resumption::disabled();
+        let tls = client_tls(&self.identity, &self.provider, expected, ALPN)?;
         let crypto = QuicClientConfig::try_from(tls).map_err(|e| Error::Net(e.to_string()))?;
         let mut config = quinn::ClientConfig::new(Arc::new(crypto));
         config.transport_config(Arc::new(transport_config(far)));
         Ok(config)
     }
+}
+
+pub(crate) fn server_tls(
+    me: &Identity, provider: &Arc<CryptoProvider>, expected: Option<DeviceId>, alpn: &[u8],
+) -> Result<rustls::ServerConfig> {
+    let verifier = PeerVerifier { provider: provider.clone(), expected };
+    let mut tls = rustls::ServerConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_client_cert_verifier(Arc::new(verifier))
+        .with_single_cert(vec![me.cert.clone()], me.private_key())?;
+    tls.alpn_protocols = vec![alpn.into()];
+    // Cada conexión comprueba la clave del otro extremo: sin reanudar sesiones.
+    tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+    tls.send_tls13_tickets = 0;
+    Ok(tls)
+}
+
+pub(crate) fn client_tls(
+    me: &Identity, provider: &Arc<CryptoProvider>, expected: Option<DeviceId>, alpn: &[u8],
+) -> Result<rustls::ClientConfig> {
+    let verifier = PeerVerifier { provider: provider.clone(), expected };
+    let mut tls = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_client_auth_cert(vec![me.cert.clone()], me.private_key())?;
+    tls.alpn_protocols = vec![alpn.into()];
+    tls.resumption = rustls::client::Resumption::disabled();
+    Ok(tls)
 }
 
 /// Con `six`, un solo socket para IPv6 e IPv4. Windows lo abre solo para IPv6 si no se le pide lo contrario, y casi todas
@@ -244,7 +260,7 @@ fn transport_config(far: bool) -> TransportConfig {
     t.congestion_controller_factory(Arc::new(CalmConfig));
     // Por wifi, avisar de cada par de paquetes recibidos quita sitio a los propios datos.
     let mut acks = AckFrequencyConfig::default();
-    acks.ack_eliciting_threshold(VarInt::from_u32(8)).max_ack_delay(Some(Duration::from_millis(10)));
+    acks.ack_eliciting_threshold(VarInt::from_u32(32)).max_ack_delay(Some(Duration::from_millis(10)));
     t.ack_frequency_config(Some(acks));
     t
 }
@@ -259,11 +275,16 @@ pub(crate) fn peer_id(conn: &Connection) -> Result<DeviceId> {
 
 /// Tramas: longitud `u32` y MessagePack con nombres de campo, para poder añadir
 /// campos en versiones futuras sin romper las antiguas.
+pub(crate) fn frame<T: Serialize>(msg: &T) -> Result<Vec<u8>> {
+    let mut out = vec![0; 4];
+    rmp_serde::encode::write_named(&mut out, msg).map_err(|e| Error::Protocol(e.to_string()))?;
+    let len = u32::try_from(out.len() - 4).map_err(|_| Error::Protocol("mensaje demasiado grande".into()))?;
+    out[..4].copy_from_slice(&len.to_be_bytes());
+    Ok(out)
+}
+
 pub(crate) async fn send_msg<T: Serialize>(s: &mut quinn::SendStream, msg: &T) -> Result<()> {
-    let body = rmp_serde::to_vec_named(msg).map_err(|e| Error::Protocol(e.to_string()))?;
-    let len = u32::try_from(body.len()).map_err(|_| Error::Protocol("mensaje demasiado grande".into()))?;
-    s.write_all(&len.to_be_bytes()).await?;
-    s.write_all(&body).await?;
+    s.write_all(&frame(msg)?).await?;
     Ok(())
 }
 

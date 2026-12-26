@@ -639,6 +639,122 @@ async fn forgetting_works_on_both_sides() {
     assert!(a.nexo.open_url(b.nexo.id(), "https://ejemplo.es").await.is_err());
 }
 
+/// Lo que ha salido por QUIC hacia `to`, archivos o no.
+fn by_quic(from: &Peer, to: &Peer) -> u64 {
+    from.nexo.state().open_links(to.nexo.id()).iter().map(|c| c.stats().udp_tx.bytes).sum()
+}
+
+/// Como si `from` ya hubiera encontrado cerrada la puerta TCP de `to`.
+fn no_tcp(from: &Peer, to: &Peer) {
+    from.nexo.state().shut.insert(to.nexo.id(), std::time::Instant::now());
+}
+
+async fn send_all(from: &Peer, to: &Peer, paths: Vec<std::path::PathBuf>) {
+    let id = from.nexo.send(to.nexo.id(), paths);
+    let state = || from.nexo.snapshot().transfers.into_iter().find(|t| t.id == id).unwrap().state;
+    until("termina", || state().finished()).await;
+    assert_eq!(state(), TransferState::Done);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn at_home_files_go_by_tcp_whoever_called_first() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    pair(&a, &b).await;
+    for (from, to) in [(&a, &b), (&b, &a)] {
+        let dir = from.dir.path().join("viaje");
+        let sizes = [12_000_000, 0, 700_000, 1, 3_000_000, 90, 600_000, 524_288];
+        let files: Vec<_> =
+            sizes.iter().enumerate().map(|(i, &n)| write(&dir.join(format!("{i}.bin")), n)).collect();
+        send_all(from, to, vec![dir]).await;
+        for (i, data) in files.iter().enumerate() {
+            assert!(std::fs::read(to.downloads().join(format!("viaje/{i}.bin"))).unwrap() == *data, "archivo {i}");
+        }
+        assert!(by_quic(from, to) < 1_000_000, "por QUIC solo va el control");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn if_tcp_is_blocked_files_go_by_quic() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    pair(&a, &b).await;
+    let conn = a.nexo.state().link(b.nexo.id()).unwrap();
+    // Uno que descuelga y no contesta, que es lo que parece un cortafuegos, y uno donde no hay nadie.
+    let mut mute = Some(std::net::TcpListener::bind((HOME, 0)).unwrap());
+    let port = mute.as_ref().unwrap().local_addr().unwrap().port();
+    for _ in 0..2 {
+        let t = std::time::Instant::now();
+        assert!(a.nexo.enter(&conn, b.nexo.id(), port).await.is_none());
+        assert!(t.elapsed() < Duration::from_secs(3), "no se espera de más");
+        assert!(a.nexo.state().shut.remove(&b.nexo.id()).is_some(), "se recuerda");
+        mute.take();
+    }
+    no_tcp(&a, &b);
+    let file = a.dir.path().join("x.bin");
+    let data = write(&file, 5_000_000);
+    send_all(&a, &b, vec![file]).await;
+    assert!(std::fs::read(b.downloads().join("x.bin")).unwrap() == data);
+    assert!(by_quic(&a, &b) > 5_000_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tcp_door_opens_only_to_who_made_the_offer() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (a, b, c) = (peer("Mac").await, peer("PC").await, peer("Vecino").await);
+    pair(&a, &b).await;
+    a.nexo.set_visibility(Visibility::Everyone);
+    c.nexo.connect_address(a.addr()).await.unwrap();
+    let link = |from: &Peer, to: &Peer| from.nexo.state().link(to.nexo.id()).unwrap();
+    let (ab, ba, ca) = (link(&a, &b), link(&b, &a), link(&c, &a));
+    let door = a.nexo.0.transport.open_door(&ab, b.nexo.id()).await.unwrap();
+    let port = door.port().unwrap();
+    let hall = async { door.admit(door.knock().await.unwrap()).await };
+
+    // El vecino llega al puerto, pero no pasa.
+    let (line, _) = tokio::join!(hall, c.nexo.enter(&ca, a.nexo.id(), port));
+    assert!(line.is_err());
+    // Quien entra también comprueba que la puerta es de quien cree.
+    let hall = async { door.admit(door.knock().await.unwrap()).await };
+    let (_, line) = tokio::join!(hall, b.nexo.enter(&ba, c.nexo.id(), port));
+    assert!(line.is_none());
+    let hall = async { door.admit(door.knock().await.unwrap()).await };
+    let (inside, outside) = tokio::join!(hall, b.nexo.enter(&ba, a.nexo.id(), port));
+    let (mut inside, mut outside) = (inside.unwrap(), outside.unwrap());
+    outside.write_all(b"hola").await.unwrap();
+    outside.flush().await.unwrap();
+    let mut said = [0; 4];
+    inside.read_exact(&mut said).await.unwrap();
+    assert_eq!(&said, b"hola");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn by_tcp_a_cut_can_be_resumed_and_cancelling_leaves_nothing() {
+    let (a, b) = (peer("Mac").await, peer("PC").await);
+    pair(&a, &b).await;
+    let file = a.dir.path().join("vídeo.mov");
+    std::fs::File::create(&file).unwrap().set_len(1 << 30).unwrap();
+    let partial = b.downloads().join(".nexo-partial");
+    let last = |p: &Peer| p.nexo.snapshot().transfers.last().cloned().unwrap();
+    let under_way = || b.nexo.snapshot().transfers.last().is_some_and(|t| t.state == TransferState::Active && t.done > 5_000_000);
+
+    let id = a.nexo.send(b.nexo.id(), vec![file.clone()]);
+    until("en marcha", under_way).await;
+    a.nexo.cancel(id);
+    until("cancelado en ambos", || [&a, &b].iter().all(|p| last(p).state == TransferState::Cancelled)).await;
+    until("no queda nada", || !partial.exists()).await;
+
+    a.nexo.clear_transfers();
+    b.nexo.clear_transfers();
+    a.nexo.send(b.nexo.id(), vec![file.clone()]);
+    until("en marcha", under_way).await;
+    assert!(by_quic(&a, &b) < 1_000_000);
+    for c in a.nexo.state().open_links(b.nexo.id()) {
+        c.close(quinn::VarInt::from_u32(0), b"corte");
+    }
+    until("se nota en ambos", || [&a, &b].iter().all(|p| last(p).state == TransferState::Failed)).await;
+    let kept = std::fs::read_dir(&partial).unwrap().next().unwrap().unwrap().metadata().unwrap().len();
+    assert!(kept > 1_000_000, "lo que llegó se guarda para seguir: {kept}");
+}
+
 /// Rendimiento en bucle local: `cargo test --release -p nexo-core -- --ignored --nocapture`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
@@ -647,13 +763,20 @@ async fn throughput() {
     pair(&a, &b).await;
     let file = a.dir.path().join("2gb.bin");
     write(&file, 2_000_000_000);
-    let t = std::time::Instant::now();
-    a.nexo.send(b.nexo.id(), vec![file]);
-    while !transfer(&a.nexo).state.finished() {
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    for by in ["TCP", "QUIC"] {
+        if by == "QUIC" {
+            no_tcp(&a, &b);
+        }
+        let t = std::time::Instant::now();
+        let id = a.nexo.send(b.nexo.id(), vec![file.clone()]);
+        let state = || a.nexo.snapshot().transfers.into_iter().find(|t| t.id == id).unwrap().state;
+        while !state().finished() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(state(), TransferState::Done);
+        println!("{by}: {:.0} MB/s", 2000.0 / t.elapsed().as_secs_f64());
+        std::fs::remove_file(b.downloads().join("2gb.bin")).unwrap();
     }
-    assert_eq!(transfer(&a.nexo).state, TransferState::Done);
-    println!("{:.0} MB/s", 2000.0 / t.elapsed().as_secs_f64());
 }
 
 // ---- Familia ----------------------------------------------------------------

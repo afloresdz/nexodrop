@@ -143,6 +143,8 @@ pub(crate) struct State {
     pub moving: Option<String>,
     pub transfers: Vec<Transfer>,
     pub incoming: HashMap<(DeviceId, u64), Arc<Incoming>>,
+    /// Quién no dejó entrar por TCP, y cuándo.
+    pub shut: HashMap<DeviceId, Instant>,
 }
 
 pub(crate) struct Nearby {
@@ -240,6 +242,7 @@ impl Nexo {
                 status_seq: 0,
                 moving: None,
                 transfers: Vec::new(),
+                shut: HashMap::new(),
                 incoming: HashMap::new(),
             }),
             changed: watch::channel(0).0,
@@ -844,7 +847,7 @@ impl Nexo {
                 return self.respond_pair(id, conn, send, recv, commit, (name, platform, form), family).await;
             }
             (Request::Offer { transfer, name, files }, _) => {
-                return self.receive_offer(id, send, recv, transfer, name, files).await;
+                return self.receive_offer(id, conn, send, recv, transfer, name, files).await;
             }
             (_, None) => Err(Error::NotTrusted),
             (Request::Clip(clip), Some(prefs)) => {

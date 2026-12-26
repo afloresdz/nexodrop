@@ -137,6 +137,7 @@ impl Nexo {
             }
             if retry {
                 s.dialing.clear();
+                s.shut.clear();
             }
             (retry, told, redraw)
         };
