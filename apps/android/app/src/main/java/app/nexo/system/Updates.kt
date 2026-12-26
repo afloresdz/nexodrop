@@ -37,8 +37,9 @@ class Updates(private val context: Context) {
     private val dir = File(context.cacheDir, "actualizacion")
     private val turn = Mutex()
     private var ready: Release? = null
-    /** La que ya se ha intentado o avisado: con una vez basta. Después queda en Ajustes. */
-    private var offered: String? = null
+    /** La que ya se ha intentado, y de la que ya se ha avisado: con una vez basta. Después queda en Ajustes. */
+    private var tried: String? = null
+    private var told: String? = null
 
     /** Lo que falta para que Android no pregunte cada vez. */
     val allowed get() = context.packageManager.canRequestPackageInstalls()
@@ -48,14 +49,15 @@ class Updates(private val context: Context) {
     suspend fun watch() {
         if (nexo.listUrl() == null) return
         nexo.setUpdate(Stage.idle)
+        Notices(context).updateGone()
         delay(20_000)
         while (true) {
             if (auto && !metered()) look()
             // Sin nadie delante: al instalar, Android cierra la app y la vuelve a arrancar.
             for (i in 1..CHECKS) {
                 val new = ready?.version
-                if (auto && silent && new != null && new != offered && !App.inUse && nexo.state.value?.busy == false) {
-                    offered = new
+                if (auto && silent && new != null && new != tried && !App.inUse && nexo.state.value?.busy == false) {
+                    tried = new
                     runCatching { install() }
                 }
                 delay(EVERY / CHECKS)
@@ -77,8 +79,8 @@ class Updates(private val context: Context) {
             if (new == null) nexo.setUpdate(Stage.latest)
             else {
                 nexo.setUpdate(if (silent) Stage.ready else Stage.manual, new.version)
-                if (!silent && auto && !App.visible && new.version != offered) {
-                    offered = new.version
+                if (!silent && auto && !App.visible && new.version != told) {
+                    told = new.version
                     Notices(context).update(new.version, null)
                 }
             }

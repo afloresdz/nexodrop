@@ -110,6 +110,9 @@ class Notices(private val context: Context) {
         post(UPDATE, base(UPDATE_CHANNEL).setContentTitle("NexoDrop $version está lista").setContentText("Toca para actualizar").setAutoCancel(true).setOnlyAlertOnce(true).setContentIntent(tap).build())
     }
 
+    /** La app acaba de arrancar: si había un aviso, puede que ya sea la nueva. */
+    fun updateGone() = manager.cancel(UPDATE)
+
     private fun progress(live: List<Transfer>): Notification {
         val t = live.first()
         val size = live.sumOf { it.size }

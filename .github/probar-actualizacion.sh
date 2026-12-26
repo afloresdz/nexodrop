@@ -89,18 +89,21 @@ instalar() {
     Linux)
       adb reverse tcp:8765 tcp:8765
       adb install "$t/$archivo"
-      # Los dos permisos que da la persona.
-      adb shell appops set app.nexo.android REQUEST_INSTALL_PACKAGES allow
+      adb shell wm size 1080x2340
+      adb shell wm density 420
       adb shell pm grant app.nexo.android android.permission.POST_NOTIFICATIONS
       adb shell am start -n app.nexo.android/app.nexo.ui.MainActivity
       sleep 15
-      # Los ajustes, con la versión que espera.
+      # Sin permiso para instalar, la encuentra y la deja en Ajustes.
       adb shell am start -n app.nexo.android/app.nexo.ui.MainActivity --es device ajustes
       sleep 25
       adb shell input swipe 500 1800 500 300 300
       sleep 2
       adb exec-out screencap -p > "$t/ajustes.png"
-      convert "$t/ajustes.png" -resize 420x -quality 55 jpg:- | base64 -w 180 | sed 's/^/FOTO /' || true
+      base64 -w 1000 "$t/ajustes.png" | sed 's/^/FOTO /'
+      if [ "$(puesta)" = 9.9.9 ]; then echo "::error::Se ha instalado sin permiso."; exit 1; fi
+      # La persona lo da, y se va a otra cosa.
+      adb shell appops set app.nexo.android REQUEST_INSTALL_PACKAGES allow
       adb shell input keyevent HOME ;;
   esac
 }
