@@ -81,6 +81,12 @@ instalar() {
       adb shell pm grant app.nexo.android android.permission.POST_NOTIFICATIONS
       adb shell am start -n app.nexo.android/app.nexo.ui.MainActivity
       sleep 15
+      # Los ajustes, con la versión que espera.
+      adb shell am start -n app.nexo.android/app.nexo.ui.MainActivity --es device ajustes
+      sleep 25
+      adb shell input swipe 500 1800 500 300 300
+      sleep 2
+      adb exec-out screencap -p > "$t/ajustes.png"
       adb shell input keyevent HOME ;;
   esac
 }
