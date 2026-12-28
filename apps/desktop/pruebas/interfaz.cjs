@@ -16,6 +16,10 @@ async function soon(yes, ms = 12000) {
   return false;
 }
 const left = (p) => p.locator(".stage").evaluate((e) => e.scrollLeft);
+/** Espera a que la fila llegue a donde iba: la máquina puede ir a tirones. */
+async function rest(p) {
+  for (let was = NaN, same = 0; same < 4; await p.waitForTimeout(80)) { const now = await left(p); same = now === was ? same + 1 : 0; was = now; }
+}
 
 async function open(b, scene, width, height, view = "row", os = "") {
   const p = await b.newPage({ viewport: { width, height } });
@@ -40,7 +44,7 @@ async function moving(b, w, h) {
   const next = p.locator('[aria-label="Más equipos"]:not([inert])'), back = p.locator('[aria-label="Equipos anteriores"]:not([inert])');
   ok(`${w}: al principio solo se puede ir a la derecha`, (await next.isVisible()) && !(await back.isVisible()));
   let steps = 0;
-  while ((await next.isVisible()) && steps < 20) { await next.click(); await p.waitForTimeout(700); steps++; }
+  while ((await next.isVisible()) && steps < 20) { await next.click(); await rest(p); await settle(p); steps++; }
   const last = await p.locator(".slot").last().boundingBox();
   ok(`${w}: con la flecha se llega al último`, last.x + last.width <= w + 1 && (await back.isVisible()), `en ${steps} pasos`);
 
@@ -140,7 +144,7 @@ async function headsets(b, view) {
 }
 async function follow(b) {
   const p = await open(b, "muchos", 1080, 720), body = p.locator(".headset .body").first(), [x, y] = await mid(body);
-  await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(1040, y - 20, { steps: 12 }); await p.waitForTimeout(700);
+  await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(1040, y - 20, { steps: 12 }); await soon(async () => (await left(p)) > 200);
   // El ratón vuelve a moverse cuando ya ha llegado otro estado del motor: no pueden saltar.
   await p.mouse.move(700, y - 20, { steps: 8 }); await p.waitForTimeout(300);
   const [cx, cy] = await mid(body);
