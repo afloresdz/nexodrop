@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -45,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.util.lerp
 import app.nexo.R
@@ -82,17 +84,19 @@ fun Snapshot.items(): List<Item> {
 
 /** El que está en el centro es con el que se trabaja; los de al lado asoman. */
 @Composable
-fun Stage(s: Snapshot, items: List<Item>, pager: PagerState, thrown: Thrown?, height: Dp, open: (Item) -> Unit) {
+fun Stage(s: Snapshot, items: List<Item>, pager: PagerState, trip: Trip, thrown: Thrown?, height: Dp, open: (Item) -> Unit) {
     val scope = rememberCoroutineScope()
-    BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
+    // La fila recorta por debajo de ella. Lo que viene de más abajo necesita sitio mientras llega.
+    val below = if (trip.running || thrown != null) 700.dp else 0.dp
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height).spill(below)) {
         val wide = maxWidth
         val page = if (wide > 600.dp) 340.dp else wide * .74f
         HorizontalPager(
-            pager, Modifier.fillMaxSize(), PaddingValues(horizontal = (maxWidth - page) / 2), PageSize.Fixed(page),
+            pager, Modifier.fillMaxSize(), PaddingValues(start = (maxWidth - page) / 2, end = (maxWidth - page) / 2, bottom = below), PageSize.Fixed(page),
             beyondViewportPageCount = 2, key = { items.getOrNull(it)?.key ?: it }, verticalAlignment = Alignment.Bottom,
         ) { i ->
             val item = items.getOrNull(i) ?: return@HorizontalPager
-            val room = DpSize(page * 1.02f, height - CAPTION - 20.dp)
+            val room = DpSize(page * 1.02f, height - CAPTION - 8.dp)
             Column(
                 Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) {
                     if (pager.currentPage == i) open(item) else scope.launch { pager.animateScrollToPage(i) }
@@ -110,45 +114,59 @@ fun Stage(s: Snapshot, items: List<Item>, pager: PagerState, thrown: Thrown?, he
                     Modifier.bleed(BLEED).graphicsLayer {
                         val k = lerp(1f, .72f, away())
                         scaleX = k; scaleY = k; alpha = lerp(1f, .5f, away())
+                        // Al viajar desde otra vista se sale de su página: que no lo recorte.
+                        if (trip.running) compositingStrategy = CompositingStrategy.ModulateAlpha
                         translationX = pull.toPx() * offset().coerceIn(-1f, 1f)
                         transformOrigin = TransformOrigin(.5f, 1 - BLEED.toPx() / size.height)
                     }.padding(BLEED),
                     Alignment.Center,
                 ) {
-                    when (item) {
-                        is Item.Other -> OnTable(item.d, item.d.online, room, s.transfers.filter { it.device == item.d.id })
-                        is Item.Mine -> OnTable(item.me, true, room, emptyList())
-                        is Item.Cans -> cans(item.h).let { name ->
-                            Box(contentAlignment = Alignment.Center) {
-                                Shot(name, art(name).shown(room))
-                                if (item.h.moving) Box(Modifier.size(64.dp).background(Color(0x8C000000), CircleShape), Alignment.Center) { Ring(null, 40.dp) }
-                            }
-                        }
-                    }
+                    Figure(item, s, { it.shown(room) }, Modifier.travel(trip, item.key))
                     if (thrown?.to == item.key) Fall(thrown)
                 }
-                Caption(item, s, Modifier.graphicsLayer { alpha = 1f - away() * 1.6f })
+                Caption(item, s, Modifier.graphicsLayer { alpha = (1f - away() * 1.6f) * trip.fade })
             }
         }
     }
 }
 
-private val CAPTION = 92.dp
+private val CAPTION = 86.dp
 private val PEEK = 34.dp
 private val BLEED = 48.dp
 
 /** Deja sitio alrededor para las sombras sin que cuente en la composición: una capa translúcida recorta lo que se sale. */
-private fun Modifier.bleed(by: Dp) = layout { child, limits ->
+fun Modifier.bleed(by: Dp) = layout { child, limits ->
     val px = by.roundToPx()
     val m = child.measure(limits.offset(2 * px, 2 * px))
     layout(m.width - 2 * px, m.height - 2 * px) { m.place(-px, -px) }
 }
 
+/** Deja que lo de dentro siga por debajo de su sitio. */
+private fun Modifier.spill(by: Dp) = layout { child, limits ->
+    val m = child.measure(limits.offset(0, by.roundToPx()))
+    layout(m.width, limits.constrainHeight(m.height - by.roundToPx())) { m.place(0, 0) }
+}
+
 /** Tan grande como quepa, pero sin que un móvil acabe del tamaño de un portátil. */
 private fun Art.shown(room: DpSize): DpSize = fit(minOf(room.width, (w * 1.22f).dp), minOf(room.height, (h * 1.22f).dp))
 
+/** El aparato, con lo que le esté pasando. */
 @Composable
-private fun OnTable(d: Drawn, online: Boolean, room: DpSize, transfers: List<Transfer>) {
+fun Figure(item: Item, s: Snapshot, size: (Art) -> DpSize, modifier: Modifier = Modifier) = Box(modifier, Alignment.Center) {
+    when (item) {
+        is Item.Other -> OnTable(item.d, item.d.online, size, s.transfers.filter { it.device == item.d.id })
+        is Item.Mine -> OnTable(item.me, true, size, emptyList())
+        is Item.Cans -> {
+            val name = cans(item.h)
+            val at = size(art(name))
+            Shot(name, at)
+            if (item.h.moving) minOf(64.dp, at.height * .7f).let { Box(Modifier.size(it).background(Color(0x8C000000), CircleShape), Alignment.Center) { Ring(null, it * .62f) } }
+        }
+    }
+}
+
+@Composable
+private fun OnTable(d: Drawn, online: Boolean, size: (Art) -> DpSize, transfers: List<Transfer>) {
     val name = drawing(d)
     val now = transfers.find { it.live }
     // Al terminar un envío, la pantalla lo celebra un momento.
@@ -163,12 +181,13 @@ private fun OnTable(d: Drawn, online: Boolean, room: DpSize, transfers: List<Tra
     // Aparte, para que un cambio en la lista no deje la marca puesta.
     LaunchedEffect(done) { if (done) { delay(1900); done = false } }
     val color = Skins.color(d.key)
-    Shot(name, art(name).shown(room), if (online) Modifier.glow(color) else Modifier, if (online) Skins.of(d.key) else null) {
+    Shot(name, size(art(name)), if (online) Modifier.glow(color) else Modifier, if (online) Skins.of(d.key) else null) {
         BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
             val side = minOf(maxWidth, maxHeight) * .56f
-            if (now != null) Veil { Ring(if (now.state == TransferState.waiting) null else now.percent, minOf(side, 104.dp)) }
+            // En pequeño, el porcentaje va al lado, con letras.
+            if (now != null) Veil { Ring(if (now.state == TransferState.waiting) null else now.percent, minOf(side, 104.dp), text = side > 44.dp) }
             AnimatedVisibility(done && now == null, Modifier.fillMaxSize(), fadeIn(), fadeOut()) {
-                Veil { Box(Modifier.animateEnterExit(scaleIn(tween(320), .4f)).size(minOf(side, 72.dp)).background(Color.White, CircleShape), Alignment.Center) { Icon(R.drawable.ic_check, 28.dp, color) } }
+                Veil { Box(Modifier.animateEnterExit(scaleIn(tween(320), .4f)).size(minOf(side, 72.dp)).background(Color.White, CircleShape), Alignment.Center) { Icon(R.drawable.ic_check, minOf(side * .5f, 28.dp), color) } }
             }
         }
     }
@@ -194,7 +213,7 @@ private fun Caption(item: Item, s: Snapshot, modifier: Modifier) {
         is Item.Mine -> item.me.battery to item.me.charging
         is Item.Cans -> item.h.battery to false
     }
-    Column(modifier.height(CAPTION).padding(top = 26.dp).semantics(true) { contentDescription = listOfNotNull(name, note, level?.let { "batería al $it %" }).joinToString(", ") }, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.height(CAPTION).padding(top = 24.dp).semantics(true) { contentDescription = listOfNotNull(name, note, level?.let { "batería al $it %" }).joinToString(", ") }, horizontalAlignment = Alignment.CenterHorizontally) {
         Line(name, Type.name)
         Spacer(Modifier.height(3.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,7 +227,7 @@ private fun Caption(item: Item, s: Snapshot, modifier: Modifier) {
 class Thrown(val to: String, val title: String, val files: Int, val end: () -> Unit)
 
 @Composable
-private fun Fall(t: Thrown) {
+fun Fall(t: Thrown) {
     val at = remember(t) { Animatable(0f) }
     LaunchedEffect(t) { at.animateTo(1f, tween(620, easing = CubicBezierEasing(.4f, 0f, .3f, 1f))); t.end() }
     FileIcon(t.title, t.files, 82.dp, Modifier.graphicsLayer {

@@ -151,7 +151,7 @@ private fun outline(points: List<Float>, box: Rect) = Path().apply {
 fun Shot(name: String, size: DpSize, modifier: Modifier = Modifier, skin: Int? = null, screen: (@Composable BoxScope.() -> Unit)? = null) {
     val a = art(name)
     // Las imágenes miden unos 3 px por punto a tamaño natural: en miniatura basta con la mitad o un cuarto.
-    val sample = when { size.width < 40.dp -> 4; size.width < 100.dp -> 2; else -> 1 }
+    val sample = when { size.width < 40.dp -> 4; size.width < 100.dp || size.width.value <= a.w * .5f -> 2; else -> 1 }
     val image = picture(name, sample)
     val wall = picture(skin?.takeIf { a.screen != null }?.let { "fondo-$it" }, sample)
     val path = remember { arrayOfNulls<Any>(2) }

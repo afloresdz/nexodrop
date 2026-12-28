@@ -80,7 +80,7 @@ fun Sheet(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
 
 /** Cabecera con el aparato; al tocarlo se elige otro aspecto. */
 @Composable
-private fun Portrait(name: String, sub: String, skin: Int?, title: String, change: (() -> Unit)?) {
+private fun Portrait(name: String, sub: String, skin: Int?, title: String, button: Boolean = true, change: (() -> Unit)?) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().height(160.dp).then(if (change != null) Modifier.press(RoundedCornerShape(24.dp), label = "Cambiar el aspecto", onClick = change) else Modifier), Alignment.Center) {
             Shot(name, art(name).fit(240.dp, 132.dp), skin = skin)
@@ -88,23 +88,25 @@ private fun Portrait(name: String, sub: String, skin: Int?, title: String, chang
         Spacer(Modifier.height(10.dp))
         Title(title)
         if (sub.isNotEmpty()) Note(sub, Modifier.padding(top = 2.dp))
-        if (change != null) Pill("Cambiar aspecto", Modifier.padding(top = 10.dp), R.drawable.ic_palette, onClick = change)
+        if (change != null && button) Pill("Cambiar aspecto", Modifier.padding(top = 10.dp), R.drawable.ic_palette, onClick = change)
     }
 }
 
 @Composable
-fun DeviceSheet(d: Device, act: Act, close: () -> Unit, folder: () -> Unit, linking: Boolean) {
+fun DeviceSheet(d: Device, act: Act, close: () -> Unit, folder: () -> Unit, linking: Boolean, quick: (@Composable () -> Unit)? = null) {
     var looks by remember { mutableStateOf(false) }
     Sheet(close) {
         AnimatedContent(looks, label = "aspecto") { choosing ->
             if (choosing) return@AnimatedContent Looks(DEVICES, drawing(d), Skins.of(d.id), d.customLook, "Solo cambia cómo lo ves en este móvil.", { looks = false }) { act.run { App.nexo.setLook(d.id, it) } }
             Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 val sub = listOfNotNull(d.platform.label, if (!d.online) "desconectado" else d.via?.label?.replaceFirstChar(Char::lowercase), d.battery?.takeIf { d.online }?.let { "$it % de batería" }).joinToString(", ")
-                Portrait(drawing(d), sub, if (d.online) Skins.of(d.id) else null, d.name, if (d.trusted && !linking) ({ looks = true }) else null)
+                Portrait(drawing(d), sub, if (d.online) Skins.of(d.id) else null, d.name, quick == null, if (d.trusted && !linking) ({ looks = true }) else null)
                 if (linking) Link(d, act, close)
                 else if (d.trusted) {
+                    quick?.invoke()
                     Group {
                         Entry("Enviar una carpeta", before = { Icon(R.drawable.ic_folder_simple, 22.dp) }, enabled = d.online, onClick = folder)
+                        if (quick != null) Entry("Cambiar aspecto", before = { Icon(R.drawable.ic_palette, 22.dp) }) { looks = true }
                     }
                     fun set(p: Prefs) = act.run { App.nexo.setPrefs(d.id, p) }
                     Group {

@@ -12,6 +12,11 @@ class Settings(context: Context) {
         get() = store.getBoolean("background", true)
         set(on) = store.edit { putBoolean("background", on) }
 
+    /** Cómo se colocan los equipos. */
+    var view: String?
+        get() = store.getString("view", null)
+        set(name) = store.edit { putString("view", name) }
+
     var askedToNotify: Boolean
         get() = store.getBoolean("askedToNotify", false)
         set(on) = store.edit { putBoolean("askedToNotify", on) }

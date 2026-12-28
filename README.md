@@ -111,12 +111,12 @@ El protocolo, paso a paso, en [Arquitectura](docs/ARQUITECTURA.md#protocolo).
 NexoDrop reconoce el modelo de cada equipo y lo dibuja. Hay 83 modelos en 3D hechos para la app, y si no te convence el que sale
 puedes elegir otro.
 
-En el Mac y en Windows los ves en fila, grandes, o en cuadrícula o en lista si tienes muchos. En las tres vistas puedes soltarles
-archivos y pasarles los cascos.
+Los ves a lo grande o, si tienes muchos, en cuadrícula o en lista, igual en el ordenador que en el móvil. En el ordenador puedes
+soltarles archivos y pasarles los cascos en las tres vistas; en el móvil, toca uno y elige qué mandarle.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/vistas-oscuro.webp">
-  <img src="docs/img/vistas-claro.webp" alt="Los mismos equipos en dos ventanas: en una, en cuadrícula, cada uno en su ficha; en la otra, en lista, con un botón para enviarle archivos a cada uno">
+  <img src="docs/img/vistas-claro.webp" alt="Los mismos equipos en un Mac y en dos móviles Android: en cuadrícula, cada uno en su ficha, y en lista, con un botón para enviarle archivos a cada uno">
 </picture>
 
 <br>

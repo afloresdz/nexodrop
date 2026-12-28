@@ -22,6 +22,7 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -73,6 +74,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.net.toUri
@@ -81,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.nexo.App
 import app.nexo.R
 import app.nexo.engine.Clip
+import app.nexo.engine.Device
 import app.nexo.engine.Snapshot
 import app.nexo.engine.Transfer
 import app.nexo.engine.Visibility
@@ -92,7 +95,7 @@ import app.nexo.system.Settings
 import kotlinx.coroutines.delay
 
 /** Lo que ocupan la barra de arriba, los botones, el título y una tarjeta en marcha. */
-private val AROUND = 433.dp
+private val AROUND = 473.dp
 
 class MainActivity : ComponentActivity() {
     /** Equipo pedido desde un acceso directo. */
@@ -138,9 +141,11 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
     val act = rememberAct()
     val settings = remember { Settings(context) }
     val items = s.items()
+    var view by remember { mutableStateOf(View.entries.find { it.name == settings.view } ?: View.row) }
+    val trip = rememberTrip(items.map { it.key }, view)
     val pager = rememberPagerState { items.size }
     val haptic = LocalHapticFeedback.current
-    LaunchedEffect(pager.settledPage) { if (pager.settledPage > 0) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+    LaunchedEffect(pager.settledPage) { if (pager.settledPage > 0 && view == View.row) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }
 
     var adding by rememberSaveable { mutableStateOf(false) }
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
@@ -153,7 +158,10 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
     LaunchedEffect(wanted, items.size) {
         if (wanted == MainActivity.SETTINGS) { sheet = s.me.id; seen(); return@LaunchedEffect }
         val i = items.indexOfFirst { it.key == wanted }
-        if (i >= 0) { pager.scrollToPage(i); seen() }
+        if (i < 0) return@LaunchedEffect
+        pager.requestScrollToPage(i)
+        if (view != View.row) sheet = wanted
+        seen()
     }
     // El recién emparejado pasa al centro.
     val trusted = s.devices.filter { it.trusted }.map { it.id }
@@ -161,7 +169,10 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
     LaunchedEffect(trusted) {
         val new = trusted.firstOrNull { it !in known }
         known = trusted
-        if (new != null) { delay(500); pager.animateScrollToPage(items.indexOfFirst { it.key == new }.coerceAtLeast(0)) }
+        val i = items.indexOfFirst { it.key == new }
+        if (i < 0) return@LaunchedEffect
+        delay(500)
+        if (view == View.row) pager.animateScrollToPage(i) else pager.requestScrollToPage(i)
     }
 
     fun send(uris: List<Uri>, tree: Boolean = false) {
@@ -214,10 +225,29 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
             }
             if (s.devices.isEmpty() && s.headsets.isEmpty()) item("hola") { Hello(s, ::add) }
             else {
-                item("mesa") { Stage(s, items, pager, thrown, stage) { if (it is Item.Other && !it.d.trusted) act.run { App.nexo.pair(it.d.id) } else sheet = it.key } }
-                item("acciones") {
+                item("vistas") {
+                    // Siempre a lo ancho de las fichas: que los botones no se muevan al tocarlos.
+                    val edge = ((maxWidth - SHELF) / 2).coerceAtLeast(16.dp)
+                    Row(Modifier.fillMaxWidth().padding(start = edge + 6.dp, end = edge, top = 2.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Line("Equipos", Type.name)
+                        Views(view) {
+                            if (it == view) return@Views
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            trip.start(); view = it; settings.view = it.name
+                        }
+                    }
+                }
+                item("mesa") {
+                    val open = { it: Item -> if (it is Item.Other && !it.d.trusted) act.run { App.nexo.pair(it.d.id) } else { pager.requestScrollToPage(items.indexOf(it)); sheet = it.key } }
+                    // Mientras algo viaja o cae, pasa por delante de lo que hay más abajo.
+                    Box(Modifier.zIndex(if (trip.running || thrown != null) 1f else 0f)) {
+                        if (view == View.row) Stage(s, items, pager, trip, thrown, stage, open)
+                        else Table(s, items, view, trip, thrown, this@BoxWithConstraints.maxWidth, { target = it; files.launch(arrayOf("*/*")) }, open)
+                    }
+                }
+                if (view == View.row) item("acciones") {
                     val here = items.getOrNull(pager.currentPage) ?: items.first()
-                    AnimatedContent(here, Modifier.padding(horizontal = side, vertical = 6.dp), { fadeIn() togetherWith fadeOut() }, contentKey = { it.key }, label = "acciones") { item ->
+                    AnimatedContent(here, Modifier.appear(trip).padding(horizontal = side, vertical = 6.dp), { fadeIn() togetherWith fadeOut() }, contentKey = { it.key }, label = "acciones") { item ->
                         val to = { target = item.key }
                         Actions(item, s, act, resumed,
                             photos = { to(); photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo)) },
@@ -228,13 +258,14 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
             }
             val recent = recent(s)
             if (recent.isNotEmpty()) item("reciente") {
-                Row(Modifier.fillMaxWidth().padding(start = side + 6.dp, end = side, top = 22.dp, bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Row(Modifier.appear(trip).fillMaxWidth().padding(start = side + 6.dp, end = side, top = 22.dp, bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Line("Reciente", Type.name)
                     Pill("Borrar") { act.run { App.nexo.clearHistory() } }
                 }
             }
             items(recent, { it.first }) { (_, it) ->
-                val place = Modifier.padding(horizontal = side, vertical = 5.dp).animateItem()
+                // Al cambiar de vista no se deslizan: cruzarían por detrás de los equipos.
+                val place = Modifier.padding(horizontal = side, vertical = 5.dp).animateItem(placementSpec = if (trip.running) null else spring(stiffness = 400f, visibilityThreshold = IntOffset.VisibilityThreshold)).appear(trip)
                 when (it) {
                     is Transfer -> FileCard(it, now, place, open = { act.run { open(context, it) } }) { act.run { App.nexo.cancel(it.id) } }
                     is Clip -> ClipCard(it, s, now, place) { act.run { App.nexo.copyAgain(it.id) } }
@@ -246,7 +277,10 @@ fun Home(s: Snapshot, wanted: String?, seen: () -> Unit) {
         val headset = s.headsets.find { it.address == sheet }
         val close = { sheet = null; linking = false }
         when {
-            device != null -> DeviceSheet(device, act, close, { target = device.id; close(); folder.launch(null) }, linking)
+            device != null -> DeviceSheet(device, act, close, { target = device.id; close(); folder.launch(null) }, linking, if (view == View.row) null else ({
+                val to = { target = device.id; close() }
+                Quick(device, s, act, resumed, C.fill, { to(); photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo)) }, { to(); files.launch(arrayOf("*/*")) }) { linking = true }
+            }))
             headset != null -> HeadsetSheet(headset, s, act, close)
             sheet == s.me.id -> {
                 val unlimited = remember(resumed) { context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) }
@@ -326,23 +360,28 @@ private fun Hello(s: Snapshot, add: () -> Unit) {
 /** Lo que se puede hacer con lo que está en el centro. */
 @Composable
 private fun Actions(item: Item, s: Snapshot, act: Act, resumed: Int, photos: () -> Unit, files: () -> Unit, link: () -> Unit, more: () -> Unit) {
-    val context = LocalContext.current
     when (item) {
         is Item.Other -> if (!item.d.trusted) Wide("Emparejar", R.drawable.ic_plus) { act.run { App.nexo.pair(item.d.id) } } else {
-            val ready = item.d.online
-            // Android no deja mirar el portapapeles hasta que la ventana tiene el foco.
-            val focused = LocalWindowInfo.current.isWindowFocused
-            val copied = remember(focused, resumed, s.clips.size) { Copied.kind(context) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Key("Fotos", R.drawable.ic_images, ready, onClick = photos)
-                Key("Archivos", R.drawable.ic_file, ready, onClick = files)
-                Key("Lo copiado", R.drawable.ic_copy, ready && s.me.clipboard && copied != null) { act.run { act.say(Copied.send(context, item.d.id)) } }
-                Key("Enlace", R.drawable.ic_link_simple, ready, onClick = link)
-            }
+            Quick(item.d, s, act, resumed, C.card, photos, files, link)
         }
         is Item.Mine -> Wide("Nombre, aspecto y permisos", R.drawable.ic_gear_six, Tone.plain, onClick = more)
         is Item.Cans -> if (item.h.on == s.me.id) Wide("Pasar a otro equipo", R.drawable.ic_headphones, Tone.plain, onClick = more)
             else Wide("Escuchar en este móvil", R.drawable.ic_headphones, enabled = !item.h.moving && s.me.id in item.h.known) { act.move(item.h, s.me.id, s) }
+    }
+}
+
+/** Lo que se le puede mandar a un equipo, a un toque. */
+@Composable
+private fun Quick(d: Device, s: Snapshot, act: Act, resumed: Int, fill: Color, photos: () -> Unit, files: () -> Unit, link: () -> Unit) {
+    val context = LocalContext.current
+    // Android no deja mirar el portapapeles hasta que la ventana tiene el foco.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val copied = remember(focused, resumed, s.clips.size) { Copied.kind(context) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Key("Fotos", R.drawable.ic_images, d.online, fill, photos)
+        Key("Archivos", R.drawable.ic_file, d.online, fill, files)
+        Key("Lo copiado", R.drawable.ic_copy, d.online && s.me.clipboard && copied != null, fill) { act.run { act.say(Copied.send(context, d.id)) } }
+        Key("Enlace", R.drawable.ic_link_simple, d.online, fill, link)
     }
 }
 
@@ -351,10 +390,10 @@ private fun Wide(text: String, icon: Int, tone: Tone = Tone.main, enabled: Boole
     Box(Modifier.fillMaxWidth().height(84.dp), Alignment.Center) { Pill(text, icon = icon, tone = tone, big = true, enabled = enabled, onClick = onClick) }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.Key(text: String, icon: Int, enabled: Boolean, onClick: () -> Unit) {
+private fun androidx.compose.foundation.layout.RowScope.Key(text: String, icon: Int, enabled: Boolean, fill: Color, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     Column(
-        Modifier.weight(1f).height(84.dp).press(shape, enabled, onClick = onClick).background(C.card),
+        Modifier.weight(1f).height(84.dp).press(shape, enabled, onClick = onClick).background(fill),
         Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         val ink = if (enabled) C.ink else C.ink.copy(alpha = .35f)

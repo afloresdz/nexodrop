@@ -39,6 +39,9 @@ const ESCENAS = {
     const borde = tema === "claro" ? "rgb(0 0 0 / .13)" : "rgb(255 255 255 / .2)";
     const marco = `body{margin:0;background:none}div{position:absolute;overflow:hidden;box-shadow:0 0 0 1px ${borde},0 24px 48px -18px rgb(0 0 0 / .42)}img{display:block;width:100%}i{position:absolute;top:18px;width:12px;height:12px;border-radius:50%}`;
     const botones = `<i style="left:20px;background:#ff5f57"></i><i style="left:40px;background:#febc2e"></i><i style="left:60px;background:#28c840"></i>`;
+    // La app de Android, con los mismos equipos: android*.webp son pantallas suyas.
+    const movil = (f) => fs.readFileSync(path.join(__dirname, `${f}-${tema}.webp`)).toString("base64");
+    const telefono = `.movil{padding-top:8px;background:${tema === "claro" ? "#fff" : "#2d2c33"};border-radius:32px;outline:7px solid #0b0b0d;box-shadow:0 0 0 8px ${tema === "claro" ? "#55565e" : "#5a5b64"},0 30px 54px -14px rgb(0 0 0 / .6)}`;
     if (n === "app" || n === "vistas") {
       // La ventana, como se ve en un Mac.
       await p.addStyleTag({ content: ".demo{display:none!important}" });
@@ -46,25 +49,22 @@ const ESCENAS = {
       await p.waitForTimeout(300);
     }
     if (n === "vistas") {
-      const fotos = [];
-      for (const vista of ["En cuadrícula", "En lista"]) {
-        await p.getByRole("radio", { name: vista }).click();
-        await p.mouse.move(300, 1);
-        await p.waitForTimeout(1200);
-        fotos.push((await p.screenshot()).toString("base64"));
-      }
+      await p.getByRole("radio", { name: "En cuadrícula" }).click();
+      await p.mouse.move(300, 1);
+      await p.waitForTimeout(1200);
+      const pc = (await p.screenshot()).toString("base64");
       const q = await b.newPage({ viewport: { width: 1240, height: 690 }, deviceScaleFactor: 1.6 });
-      await q.setContent(`<style>${marco}div{top:10px;width:590px;border-radius:14px}</style>${fotos.map((f, i) => `<div style="left:${14 + i * 622}px"><img src="data:image/png;base64,${f}">${botones}</div>`).join("")}`);
+      await q.setContent(`<style>${marco}${telefono}.pc{left:14px;top:10px;width:590px;border-radius:14px}.movil{top:36px;width:262px}</style>
+        <div class="pc"><img src="data:image/png;base64,${pc}">${botones}</div>${["fichas", "lista"].map((v, i) => `<div class="movil" style="left:${645 + i * 304}px"><img src="data:image/webp;base64,${movil(`android-${v}`)}"></div>`).join("")}`);
       await q.waitForTimeout(300);
       await q.screenshot({ path: path.join(salida, `vistas-${tema}.png`), omitBackground: true });
       await q.close();
     } else if (n === "app") {
-      // Delante, el móvil: android-*.webp son capturas del emulador.
-      const pc = (await p.screenshot()).toString("base64"), movil = fs.readFileSync(path.join(__dirname, `android-${tema}.webp`)).toString("base64");
+      const pc = (await p.screenshot()).toString("base64");
       const q = await b.newPage({ viewport: { width: 1200, height: 740 }, deviceScaleFactor: 1.6 });
       await q.setContent(`<style>${marco}
-        .pc{left:14px;top:10px;width:1016px;border-radius:14px}.movil{right:16px;bottom:34px;width:262px;padding-top:8px;background:${tema === "claro" ? "#fff" : "#2d2c33"};border-radius:32px;outline:7px solid #0b0b0d;box-shadow:0 0 0 8px ${tema === "claro" ? "#55565e" : "#5a5b64"},0 30px 54px -14px rgb(0 0 0 / .6)}</style>
-        <div class="pc"><img src="data:image/png;base64,${pc}">${botones}</div><div class="movil"><img src="data:image/webp;base64,${movil}"></div>`);
+        ${telefono}.pc{left:14px;top:10px;width:1016px;border-radius:14px}.movil{right:16px;bottom:34px;width:262px}</style>
+        <div class="pc"><img src="data:image/png;base64,${pc}">${botones}</div><div class="movil"><img src="data:image/webp;base64,${movil("android")}"></div>`);
       await q.waitForTimeout(300);
       await q.screenshot({ path: path.join(salida, `app-${tema}.png`), omitBackground: true });
       await q.close();
