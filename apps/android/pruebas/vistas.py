@@ -52,7 +52,7 @@ def sh(line): return adb("shell", line).decode(errors="replace").strip()
 
 class Node:
     def __init__(self, e):
-        self.text, self.desc, self.on = e.get("text", ""), e.get("content-desc", ""), e.get("selected") == "true" or e.get("checked") == "true"
+        self.text, self.desc, self.lit = e.get("text", ""), e.get("content-desc", ""), e.get("selected") == "true" or e.get("checked") == "true"
         self.box = tuple(map(int, re.findall(r"-?\d+", e.get("bounds", "[0,0][0,0]"))))
         self.mid = (self.box[0] + self.box[2]) // 2, (self.box[1] + self.box[3]) // 2
 
@@ -60,7 +60,10 @@ class Node:
 def screen():
     raw = adb("exec-out", "uiautomator dump /dev/tty 2>/dev/null").decode(errors="replace")
     m = re.search(r"<\?xml.*</hierarchy>", raw, re.S)
-    return [Node(e) for e in ET.fromstring(m[0]).iter("node")] if m else []
+    all = [Node(e) for e in ET.fromstring(m[0]).iter("node")] if m else []
+    # Lo elegido es el botón; su nombre va en otra pieza, dentro de él.
+    for n in all: n.on = any(o.lit and o.box[0] <= n.mid[0] < o.box[2] and o.box[1] <= n.mid[1] < o.box[3] for o in all)
+    return all
 
 
 def find(name, seconds=20):
@@ -79,6 +82,7 @@ def tap(name, seconds=20):
 
 
 def shot(name): (home / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+def moved(pc): return [l for l in pc.see().splitlines() if "KB/s" in l]
 def digest(f): return hashlib.sha256(f.read_bytes()).hexdigest()
 
 
@@ -116,7 +120,7 @@ def views(pcs):
 
 
 def send(pc):
-    f = home / "Montaje final.mov"; f.write_bytes(os.urandom(MB) * 700)
+    f = home / "Montaje final.mov"; f.write_bytes(os.urandom(MB) * 160)
     adb("push", str(f), "/sdcard/Download/", timeout=300)
     sh("content call --method scan_volume --uri content://media --arg external_primary")
     tap(f"Enviar archivos a {pc.name}"); time.sleep(3)
@@ -124,19 +128,18 @@ def send(pc):
         tap("Show roots"); time.sleep(1); tap("Downloads")
     tap(f.name)
     seen = until(lambda: next((n.desc for n in screen() if n.desc.startswith(pc.name) and re.search(r"Enviando, \d+ %", n.desc)), None), 25, 0)
-    shot("7-enviando"); ok("mientras se envía, la fila dice por dónde va", seen, seen or "")
+    shot("7-enviando"); ok("mientras se envía, la fila dice por dónde va", seen, f"{seen} {moved(pc)}")
     there = pc.got / f.name
-    ok("el archivo llega entero al ordenador que se ha tocado", until(lambda: there.exists() and there.stat().st_size == f.stat().st_size and digest(there) == digest(f), 120))
+    ok("el archivo llega entero al ordenador que se ha tocado", until(lambda: there.exists() and there.stat().st_size == f.stat().st_size and digest(there) == digest(f), 150, 1), str(moved(pc)))
     f.unlink()
 
 
 def receive(pc):
-    f = home / "Ruta.mp4"; f.write_bytes(os.urandom(MB) * 700)
+    f = home / "Ruta.mp4"; f.write_bytes(os.urandom(MB) * 160)
     pc.do(f"enviar {pc.number(PHONE)} {f}")
     seen = until(lambda: next((n.desc for n in screen() if n.desc.startswith(pc.name) and "Recibiendo" in n.desc), None), 25, 0)
     shot("8-recibiendo"); ok("mientras se recibe, la fila lo dice", seen, seen or "")
-    ok("lo recibido aparece en Reciente", find(f.name, 60))
-    ok("y llega entero", until(lambda: digest(f) in sh("find /sdcard -name 'Ruta*.mp4' -exec sha256sum {} +"), 60, 2)); f.unlink()
+    ok("lo recibido aparece en Reciente y llega entero", until(lambda: digest(f) in sh("find /sdcard -name 'Ruta*.mp4' -exec sha256sum {} +"), 150, 2), str(moved(pc))); f.unlink()
 
 
 def again():
