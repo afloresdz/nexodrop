@@ -139,7 +139,7 @@ def receive(pc):
     pc.do(f"enviar {pc.number(PHONE)} {f}")
     seen = until(lambda: next((n.desc for n in screen() if n.desc.startswith(pc.name) and "Recibiendo" in n.desc), None), 25, 0)
     shot("8-recibiendo"); ok("mientras se recibe, la fila lo dice", seen, seen or "")
-    ok("lo recibido aparece en Reciente y llega entero", until(lambda: digest(f) in sh("find /sdcard -name 'Ruta*.mp4' -exec sha256sum {} +"), 150, 2), str(moved(pc))); f.unlink()
+    ok("lo recibido aparece en Reciente y llega entero", until(lambda: digest(f) in sh("find /sdcard/ -name 'Ruta*.mp4' -exec sha256sum {} +"), 150, 2), str(moved(pc))); f.unlink()
 
 
 def again():
