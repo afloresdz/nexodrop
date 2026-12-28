@@ -78,6 +78,55 @@ async function files(b, view, w, h) {
   await p.close();
 }
 
+/** La app de verdad, con un motor de mentira que avisa de lo que se arrastra como lo hace cada sistema: el Mac en puntos y Windows en píxeles. */
+async function native(b, os, userAgent, scale) {
+  const p = await b.newPage({ viewport: { width: 1080, height: 720 }, deviceScaleFactor: scale, userAgent });
+  p.on("pageerror", (e) => ok(`${os}: sin errores`, false, e.message));
+  await p.addInitScript((os) => {
+    const prefs = { clipboard: true, autoAccept: true, headsets: true }, each = { customLook: false, battery: null, charging: false };
+    const device = (id, name, platform, form, look) => ({ id, name, platform, form, look, ...each, trusted: true, family: true, online: true, via: null, prefs });
+    const state = {
+      me: { id: "yo", name: "Este", platform: os, form: "laptop", look: "", ...each, visibility: "trusted", clipboard: true, followAudio: true, downloads: "", port: 1, hasAudio: true, family: true, lanHidden: false, update: { auto: true, stage: "latest", version: null } },
+      devices: [device("pc", "Torre", "windows", "desktop", "torre-pecera"), device("movil", "Pixel 10", "android", "phone", "pixel")], headsets: [], transfers: [], clips: [], prompts: [],
+    };
+    const calls = {}, heard = {};
+    let n = 0;
+    window.sent = [];
+    window.tell = (event, payload) => heard[event]?.forEach((id) => calls[id]({ event, id, payload }));
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+      transformCallback: (f) => ((calls[++n] = f), n), unregisterCallback() {}, convertFileSrc: (f) => f,
+      async invoke(name, a) {
+        if (name === "plugin:event|listen") { (heard[a.event] ??= []).push(a.handler); return a.handler; }
+        if (name === "snapshot") return structuredClone(state);
+        if (name === "send") window.sent.push(a.device);
+      },
+    };
+  }, os);
+  await p.goto(url); await p.waitForSelector(".slot"); await p.waitForTimeout(900);
+  for (const id of ["movil", "pc"]) {
+    const unit = os === "macos" ? 1 : scale, [x, y] = await mid(p.locator(`[data-device="${id}"] .body`)), position = { x: Math.round(x * unit), y: Math.round(y * unit) };
+    await p.evaluate((position) => { tell("tauri://drag-enter", { paths: ["/hola.txt"], position }); tell("tauri://drag-over", { position }); }, position);
+    const hint = await soon(async () => (await p.locator(`[data-device="${id}"]`).innerText()).includes("Enviar aquí"), 3000);
+    await p.evaluate((position) => tell("tauri://drag-drop", { paths: ["/hola.txt"], position }), position);
+    ok(`${os} ×${scale}: el archivo cae donde está el ratón (${id})`, hint && (await soon(async () => (await p.evaluate(() => window.sent.at(-1))) === id, 3000)));
+  }
+  await p.close();
+}
+
+/** Con el archivo encima, el icono cabe en su círculo y el círculo en la pantalla del equipo. */
+async function icons(b, view, w) {
+  const p = await open(b, "muchos", w, 720, view);
+  for (const id of ["b2pc", "c7and", "h1"]) {
+    const to = p.locator(`[data-device="${id}"]`);
+    await to.scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+    await drag(p, "dragover", ...(await mid(to))); await to.locator(".disc").waitFor(); await p.waitForTimeout(400);
+    const r = await to.evaluate((e) => { const [i, d, v] = [".disc i", ".disc", ".veil"].map((q) => e.querySelector(q).getBoundingClientRect()); return { round: Math.abs(d.width - d.height) < 1, icon: i.width / d.width, disc: d.width / Math.min(v.width, v.height) }; });
+    ok(`${view} ${w} ${id}: la flecha cabe en su círculo`, r.round && r.icon < .62 && r.icon > .3 && r.disc < .95, JSON.stringify(r));
+  }
+  await p.close();
+}
+
 async function headsets(b, view) {
   const p = await open(b, "", 1080, 720, view), body = p.locator(".headset .body").first(), mac = p.locator('[data-device="a1mac"]');
   const place = () => p.evaluate(() => [...document.querySelectorAll(".slot")].findIndex((e) => e.querySelector(".headset")));
@@ -146,7 +195,9 @@ const server = http.createServer((_, r) => { r.writeHead(200, { "content-type": 
   const b = await require("playwright")[engine].launch();
   const all = [
     () => moving(b, 380, 640), () => moving(b, 1080, 720), () => looks(b), () => follow(b),
-    ...["row", "grid", "list"].flatMap((v) => [() => files(b, v, 1080, 720), () => files(b, v, 380, 640), () => headsets(b, v)]),
+    () => native(b, "macos", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)", 2),
+    () => native(b, "windows", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0", 1.5),
+    ...["row", "grid", "list"].flatMap((v) => [() => icons(b, v, 1080), () => icons(b, v, 380), () => files(b, v, 1080, 720), () => files(b, v, 380, 640), () => headsets(b, v)]),
     ...[[380, 640], [701, 560], [860, 600], [1280, 800], [1920, 1080], [2560, 1300]].map(([w, h]) => () => fits(b, w, h)),
   ];
   // Unas cuantas a la vez: con todas, las animaciones van a saltos.

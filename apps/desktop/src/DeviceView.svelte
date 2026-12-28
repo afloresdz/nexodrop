@@ -91,7 +91,10 @@
   .veil { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .2); -webkit-backdrop-filter: blur(10px) saturate(1.7); backdrop-filter: blur(10px) saturate(1.7); }
   .ring { position: relative; display: grid; place-items: center; width: min(58cqmin, 112px); aspect-ratio: 1; }
   .ring b { position: absolute; font-size: min(17cqmin, 31px); font-weight: 640; letter-spacing: -.03em; }
-  .disc { display: grid; place-items: center; width: min(52cqmin, 74px); aspect-ratio: 1; border-radius: 50%; background: rgb(255 255 255 / .96); color: var(--c); }
+  /* El icono crece y mengua con su círculo, que en la lista es diminuto. */
+  .disc { --d: min(52cqmin, 74px); display: grid; place-items: center; width: var(--d); height: var(--d); border-radius: 50%; background: rgb(255 255 255 / .96); color: var(--c); }
   .disc.ok { background: #fff; }
-  .phone .disc { width: 46cqmin; }
+  .disc :global(i) { width: calc(var(--d) * .5) !important; height: calc(var(--d) * .5) !important; }
+  .phone .disc { --d: 50cqmin; }
+  .list .disc { --d: 72cqmin; }
 </style>

@@ -18,7 +18,9 @@ async function tauriBridge(): Promise<Bridge> {
     onFileDrag(cb: (e: FileDrag) => void) {
       void getCurrentWebview().onDragDropEvent(({ payload: p }) => {
         if (p.type === "leave") return cb({ type: "leave" });
-        const x = p.position.x / devicePixelRatio, y = p.position.y / devicePixelRatio;
+        // Tauri dice que son píxeles físicos, pero en el Mac llegan ya en puntos, que es como mide la página.
+        const scale = navigator.userAgent.includes("Mac") ? 1 : devicePixelRatio;
+        const x = p.position.x / scale, y = p.position.y / scale;
         cb(p.type === "drop" ? { type: "drop", x, y, files: p.paths } : { type: "over", x, y });
       });
     },
