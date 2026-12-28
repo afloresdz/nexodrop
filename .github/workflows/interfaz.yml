@@ -1,15 +1,22 @@
 name: Interfaz
 
-# A mano. Usa la interfaz de escritorio como una persona, con ratón y con teclado, sobre la demostración.
-# El Mac la dibuja con WebKit y Windows con Chromium: se prueba con los dos.
+# A mano. Usa la interfaz como una persona.
+# La de escritorio, con ratón y con teclado, sobre la demostración: el Mac la dibuja con WebKit y Windows con Chromium.
+# La de Android, en un móvil virtual, con ordenadores de prueba que emparejan y mandan archivos de verdad.
 on:
   workflow_dispatch:
+    inputs:
+      cual:
+        description: Cuál probar
+        type: choice
+        options: [todas, escritorio, android]
 
 permissions:
   contents: read
 
 jobs:
   interfaz:
+    if: inputs.cual != 'android'
     strategy:
       fail-fast: false
       matrix:
@@ -37,3 +44,27 @@ jobs:
         with:
           name: fotos-${{ matrix.motor }}
           path: apps/desktop/fotos
+
+  android:
+    if: inputs.cual != 'escritorio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add x86_64-linux-android
+      - run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;30.0.16248370" "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64" > /dev/null
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: bash .github/probar-actualizacion.sh encender
+        timeout-minutes: 8
+      - run: cargo build --locked -p nexo-cli
+      - run: JAVA_HOME=$JAVA_HOME_21_X64 ./gradlew --no-daemon -q -Pabis=x86_64 :app:assembleRelease
+        working-directory: apps/android
+      - run: PATH=$ANDROID_HOME/platform-tools:$PATH python3 apps/android/pruebas/vistas.py target/debug/nexo-cli apps/android/app/build/outputs/apk/release/app-release.apk fotos
+        timeout-minutes: 12
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: fotos-android
+          path: fotos/*.*

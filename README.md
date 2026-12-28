@@ -207,7 +207,7 @@ npm run demo
 node pruebas/interfaz.cjs chromium
 ```
 
-Con el motor web del Mac, en GitHub: Actions → Interfaz → Run workflow.
+Con el motor web del Mac, y la de Android en un móvil virtual, en GitHub: Actions → Interfaz → Run workflow.
 
 Contra la app de Android en un emulador, `cargo run -p nexo-cli -- --puerto 47901` hace de ordenador. El emulador no ve los
 anuncios de la red: en Añadir → escribir la dirección, `10.0.2.2:47901`.
