@@ -123,10 +123,14 @@ async function icons(b, view, w) {
   const p = await open(b, "muchos", w, 720, view);
   for (const id of ["b2pc", "c7and", "h1"]) {
     const to = p.locator(`[data-device="${id}"]`);
-    await to.scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
-    await drag(p, "dragover", ...(await mid(to))); await to.locator(".disc").waitFor(); await p.waitForTimeout(400);
-    const r = await to.evaluate((e) => { const [i, d, v] = [".disc i", ".disc", ".veil"].map((q) => e.querySelector(q).getBoundingClientRect()); return { round: Math.abs(d.width - d.height) < 1, icon: i.width / d.width, disc: d.width / Math.min(v.width, v.height) }; });
-    ok(`${view} ${w} ${id}: la flecha cabe en su círculo`, r.round && r.icon < .62 && r.icon > .3 && r.disc < .95, JSON.stringify(r));
+    await to.evaluate((e) => e.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
+    let r = null;
+    // Cerca de un borde la escena se desliza y el equipo se va de debajo: se vuelve a apuntar.
+    await soon(async () => {
+      await drag(p, "dragover", ...(await mid(to))); await p.waitForTimeout(260);
+      return (r = await to.evaluate((e) => { const [i, d, v] = [".disc i", ".disc", ".veil"].map((q) => e.querySelector(q)?.getBoundingClientRect()); return i && { round: Math.abs(d.width - d.height) < 1, icon: i.width / d.width, disc: d.width / Math.min(v.width, v.height) }; }));
+    });
+    ok(`${view} ${w} ${id}: la flecha cabe en su círculo`, r?.round && r.icon < .62 && r.icon > .3 && r.disc < .95, JSON.stringify(r));
   }
   await p.close();
 }
