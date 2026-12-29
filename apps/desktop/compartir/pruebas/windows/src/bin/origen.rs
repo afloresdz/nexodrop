@@ -11,7 +11,16 @@ fn main() -> windows::core::Result<()> {
         },
         core::*,
     };
-    unsafe extern "system" fn proc(w: HWND, m: u32, a: WPARAM, l: LPARAM) -> LRESULT { unsafe { DefWindowProcW(w, m, a, l) } }
+    // Como en cualquier app, el menú sale al pulsar.
+    unsafe extern "system" fn proc(w: HWND, m: u32, a: WPARAM, l: LPARAM) -> LRESULT {
+        unsafe {
+            if m == WM_LBUTTONUP {
+                let shown = factory::<DataTransferManager, IDataTransferManagerInterop>().and_then(|i| i.ShowShareUIForWindow(w));
+                println!("pulsado, y delante: {}. {shown:?}", GetForegroundWindow() == w);
+            }
+            DefWindowProcW(w, m, a, l)
+        }
+    }
     let what = std::env::args().nth(1).expect("qué compartir");
     unsafe {
         RoInitialize(RO_INIT_SINGLETHREADED)?;
@@ -19,7 +28,7 @@ fn main() -> windows::core::Result<()> {
         let class = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: GetModuleHandleW(None)?.into(), lpszClassName: w!("origen"), ..Default::default() };
         RegisterClassW(&class);
         let window = CreateWindowExW(WS_EX_TOPMOST, w!("origen"), w!("Origen"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 700, 500, None, None, None, None)?;
-        println!("delante: {}", SetForegroundWindow(window).as_bool());
+        let _ = SetForegroundWindow(window);
         let interop = factory::<DataTransferManager, IDataTransferManagerInterop>()?;
         let manager: DataTransferManager = interop.GetForWindow(window)?;
         manager.DataRequested(&TypedEventHandler::<DataTransferManager, DataRequestedEventArgs>::new(move |_, args| {
@@ -33,7 +42,6 @@ fn main() -> windows::core::Result<()> {
             println!("pedido lo que se comparte");
             Ok(())
         }))?;
-        interop.ShowShareUIForWindow(window)?;
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); }
     }

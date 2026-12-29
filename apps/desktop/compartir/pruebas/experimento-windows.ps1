@@ -16,13 +16,14 @@ Add-AppxPackage -Path "$app\compartir\NexoDrop.msix" -ExternalLocation $app
 Remove-Item "Cert:\LocalMachine\TrustedPeople\$($c.Thumbprint)"
 Get-AppxPackage NexoDrop.Compartir | Format-List PackageFullName, InstallLocation, SignatureKind, Status
 "confianza que queda: $(@(Get-ChildItem Cert:\LocalMachine\TrustedPeople).Count)"
-Get-ChildItem 'HKCU:\Software\Classes\Extensions\ContractId\Windows.ShareTarget\PackageId' | ForEach-Object { "destino: $($_.PSChildName)" }
 # El asistente de bienvenida tapa la pantalla en la máquina de Windows 11.
 Get-Process | Where-Object { $_.ProcessName -in 'WWAHost', 'CloudExperienceHostBroker', 'SystemPropertiesPerformance', 'UserOOBEBroker', 'WebExperienceHostApp', 'msedgewebview2' -or $_.MainWindowTitle -eq 'Microsoft account' } | ForEach-Object { "cierra $($_.ProcessName)"; Stop-Process $_ -Force }
 Start-Sleep 2
 $archivo = "$env:USERPROFILE\Documents\prueba compartir.txt"
 'hola' | Set-Content $archivo
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -Namespace Raton -Name Api -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);'
+function Pulsar($x, $y) { [Raton.Api]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 200; [Raton.Api]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [Raton.Api]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
 function Foto($nombre) {
   $s = [Windows.Forms.SystemInformation]::VirtualScreen
   $b = New-Object Drawing.Bitmap $s.Width, $s.Height
@@ -33,11 +34,11 @@ function Foto($nombre) {
 }
 foreach ($que in $archivo, 'https://example.com/a', 'Un texto suelto') {
   "-- $que"
-  foreach ($modo in 'normal', 'limitado') {
+  foreach ($modo in 'limitado', 'normal') {
   "- $modo"
   Set-Content origen.cmd "@`"$PWD\pruebas\windows\target\debug\origen.exe`" `"$que`" > `"$PWD\origen.log`" 2>&1"
   if ($modo -eq 'normal') { Start-Process -WindowStyle Hidden origen.cmd } else { runas /trustlevel:0x20000 "cmd /c start /min $PWD\origen.cmd" }
-  Start-Sleep 5
+  Start-Sleep 3; Pulsar 300 300; Start-Sleep 5
   Foto "menu"
   powershell -NoProfile -File pruebas\elegir.ps1 -Segundos 8 | Select-Object -First 14 | ForEach-Object { $_.Substring(0, [Math]::Min(400, $_.Length)) }
   Start-Sleep 4
