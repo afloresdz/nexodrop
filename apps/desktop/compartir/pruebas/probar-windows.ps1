@@ -10,6 +10,8 @@ $app = "$env:LOCALAPPDATA\NexoDrop"; $exe = "$app\nexo-desktop.exe"; $enviar = "
 $ventana = 'Compartir con NexoDrop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type -Namespace Raton -Name Api -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr w, System.Text.StringBuilder s, int n);'
+# Cierra el menú Inicio, que a veces sale solo.
+function Escape { [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 600 }
 function Bien($que, [bool]$si) { if ($si) { "bien  $que" } else { "MAL   $que"; $script:mal = 1 } }
 function Esperar($segundos, $que) { for ($i = 0; $i -lt $segundos * 2; $i++) { if (& $que) { return $true }; Start-Sleep -Milliseconds 500 }; $false }
 function Pulsar($x, $y) { [Raton.Api]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 200; [Raton.Api]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [Raton.Api]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
@@ -37,9 +39,12 @@ Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System
 # El asistente de bienvenida tapa la pantalla.
 Get-Process | Where-Object { $_.ProcessName -in 'WWAHost', 'CloudExperienceHostBroker', 'SystemPropertiesPerformance', 'UserOOBEBroker', 'WebExperienceHostApp', 'msedgewebview2' -or $_.MainWindowTitle -eq 'Microsoft account' } | Stop-Process -Force
 
+Escape
 Start-Process $Instalador /S -Wait
 Bien 'instalada' (Test-Path $exe)
 Bien '«Enviar a» del Explorador' (Test-Path $enviar)
+# Lo que la persona contesta la primera vez al cortafuegos. Sin contestar, su aviso tapa todo lo demás.
+New-NetFirewallRule -DisplayName NexoDrop -Direction Inbound -Program $exe -Action Allow | Out-Null
 Get-ChildItem "$app\compartir" | ForEach-Object { "      $($_.Name) $($_.Length)" }
 Arrancar
 Bien 'la app sale al abrirla' (Esperar 40 { Abierta 'NexoDrop' })
@@ -80,7 +85,7 @@ Compartir 'un enlace con la app abierta' 'https://example.com/a' 'https://exampl
 Get-Process nexo-desktop | Stop-Process -Force; Start-Sleep 2
 Compartir 'un texto con la app cerrada' 'Un texto suelto' 'Un texto suelto'
 Bien 'y sin abrir la ventana de siempre' (!(Abierta 'NexoDrop'))
-Bien 'queda una sola app en marcha' (@(Get-Process nexo-desktop).Count -eq 1)
+Bien 'queda una sola app en marcha' (@(Get-Process nexo-desktop -ErrorAction SilentlyContinue).Count -eq 1)
 Arrancar "`"$archivo`" `"$otro`""
 Llega 'dos archivos con «Enviar a»' '2 archivos'
 Cerrar $ventana
