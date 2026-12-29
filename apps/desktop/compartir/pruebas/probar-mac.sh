@@ -2,7 +2,7 @@
 # Instala la app de un .dmg y comparte con ella desde otra, abierta y cerrada: probar-mac.sh <NexoDrop.dmg>
 # Es para las máquinas de GitHub: pone la app en Aplicaciones y la cierra.
 set -uo pipefail
-dmg=$1
+dmg=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 cd "$(dirname "$0")"
 t=$(mktemp -d); id=app.nexo.desktop.compartir; mal=0
 bien() { if eval "$2"; then echo "bien  $1"; else echo "MAL   $1"; mal=1; fi; }
