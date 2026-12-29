@@ -121,6 +121,29 @@ nunca se sobrescribe nada. Los enlaces solo pueden ser `http` o `https`.
 - Lo recibido va a `Download/NexoDrop`, sin pedir permiso de almacenamiento.
 - Los cascos usan por reflexión métodos que no son API pública. Si el fabricante los quita, la app lo dice y sigue sin ellos.
 
+## Compartir desde el escritorio
+
+`share.rs` recibe lo que llega del sistema y abre una ventana pequeña que pregunta a quién. Si la app estaba cerrada, sale solo esa
+ventana. La interfaz ve el nombre y el tamaño de lo compartido, nunca las rutas.
+
+- **Mac.** El menú solo admite una extensión dentro de la app: `compartir/mac`, en Objective-C, que corre aparte y encerrada. Los
+  archivos los entrega con `openURLs`: así macOS sabe que los da la persona y no pregunta por la carpeta. Para eso, `Info.plist` declara
+  que la app abre cualquier archivo, sin ofrecerse para ninguno. Los textos y enlaces van por un portapapeles propio.
+  macOS trae las extensiones apagadas; NexoDrop enciende la suya una vez con `pluginkit` y, si la persona la quita, no insiste.
+  `firmar-mac.sh` la firma antes que la app, con su encierro: sin él, macOS no la carga.
+- **Windows.** Solo admite a quien tiene un paquete firmado por alguien en quien confía el equipo. El nuestro, `compartir/windows`, no
+  lleva programa dentro: dice dónde está el instalado. La clave que lo firma nace al compilar, firma ese paquete y se destruye. Al
+  encenderlo en Ajustes, un ayudante con permiso de administrador confía en su certificado, espera a que el paquete quede instalado y
+  deja de confiar (`share_windows.rs`). Las actualizaciones no lo tocan. Si algún día cambia `AppxManifest.xml`, habrá que instalarlo otra
+  vez, con el permiso.
+- Al compartir, Windows arranca otro proceso con la identidad del paquete. Recoge lo compartido, lo deja en la caché de la app y arranca
+  la de siempre, que avisa a la que esté abierta.
+- **«Enviar a»**, en el Explorador, es un acceso directo que pone el instalador. Pasa las rutas en la orden, igual que soltar archivos
+  sobre el icono.
+
+`Compartir`, en Actions, lo prueba con los instaladores que haya hecho `Instaladores`: los instala, comparte desde otra app pulsando en
+el menú del sistema y mira qué ventana sale.
+
 ## Actualizaciones
 
 Junto a los instaladores se publica `NexoDrop-version.txt`: la versión y la huella SHA-256 de cada archivo, firmadas con la clave de

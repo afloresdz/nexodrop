@@ -34,8 +34,8 @@ export function demoBridge(): Bridge {
     ],
     prompts: [],
   };
-  // Escenas sueltas para diseñar y revisar: #vacio, #muchos, #pide, #perdida, #sin-conexion, #fuera, #vpn, #nueva, #a-mano. Y #readme y #readme-muchos, solo con lo que ya funciona.
-  const real = location.hash.startsWith("#readme");
+  // Escenas sueltas para diseñar y revisar: #vacio, #muchos, #pide, #perdida, #sin-conexion, #fuera, #vpn, #nueva, #a-mano. Y #readme, #readme-muchos y #compartir-readme, solo con lo que ya funciona.
+  const real = location.hash.includes("readme");
   if (real) Object.assign(s.devices[2]!, { name: "Galaxy S25", platform: "android", look: "galaxy-s", prefs });
   if (/muchos$/.test(location.hash)) {
     const more: [string, string, Device["platform"], Device["form"], string, number | null, boolean][] = [

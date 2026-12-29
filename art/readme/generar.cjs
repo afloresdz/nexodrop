@@ -4,7 +4,7 @@ const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path"), url = require("url");
 const raiz = path.join(__dirname, "../..");
 const arte = path.join(raiz, "apps/desktop/src/art");
-const demo = url.pathToFileURL(path.join(raiz, "apps/desktop/dist-demo/index.html")).href + "#readme";
+const demo = url.pathToFileURL(path.join(raiz, "apps/desktop/dist-demo/index.html")).href;
 const ART = JSON.parse(fs.readFileSync(path.join(arte, "art.json"), "utf8"));
 
 // El catálogo, en el orden en que lo enseña la app.
@@ -14,7 +14,7 @@ const corta = (l, n) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) =
 
 const ESCENAS = {
   portada: { w: 1200, h: 560, fps: 30, escala: 4 / 3 },
-  app: { w: 1080, h: 690 }, vistas: { w: 590, h: 640 },
+  app: { w: 1080, h: 690 }, vistas: { w: 590, h: 640 }, compartir: { w: 600, h: 384 },
   enviar: { w: 560, h: 420 }, copiar: { w: 560, h: 420 }, cascos: { w: 560, h: 420 }, emparejar: { w: 560, h: 420 },
   catalogo: { w: 1200, h: 1130, escala: 1.5 },
 };
@@ -33,7 +33,7 @@ const ESCENAS = {
       const real = window.setInterval;
       window.setInterval = (f, ms, ...r) => (ms === 150 ? setTimeout(() => { for (let i = 0; i < 80; i++) f(); }, 60) : real(f, ms, ...r));
     });
-    await p.goto(demo + (n === "vistas" ? "-muchos" : ""));
+    await p.goto(demo + ({ vistas: "#readme-muchos", compartir: "#compartir-readme" }[n] ?? "#readme"));
     await p.waitForTimeout(900);
     const foto = (f) => p.screenshot({ path: path.join(salida, f), omitBackground: true });
     const borde = tema === "claro" ? "rgb(0 0 0 / .13)" : "rgb(255 255 255 / .2)";
@@ -42,7 +42,7 @@ const ESCENAS = {
     // La app de Android, con los mismos equipos: android*.webp son pantallas suyas.
     const movil = (f) => fs.readFileSync(path.join(__dirname, `${f}-${tema}.webp`)).toString("base64");
     const telefono = `.movil{padding-top:8px;background:${tema === "claro" ? "#fff" : "#2d2c33"};border-radius:32px;outline:7px solid #0b0b0d;box-shadow:0 0 0 8px ${tema === "claro" ? "#55565e" : "#5a5b64"},0 30px 54px -14px rgb(0 0 0 / .6)}`;
-    if (n === "app" || n === "vistas") {
+    if (n === "app" || n === "vistas" || n === "compartir") {
       // La ventana, como se ve en un Mac.
       await p.addStyleTag({ content: ".demo{display:none!important}" });
       await p.evaluate(() => (document.documentElement.dataset.os = "macos"));
@@ -58,6 +58,13 @@ const ESCENAS = {
         <div class="pc"><img src="data:image/png;base64,${pc}">${botones}</div>${["fichas", "lista"].map((v, i) => `<div class="movil" style="left:${645 + i * 304}px"><img src="data:image/webp;base64,${movil(`android-${v}`)}"></div>`).join("")}`);
       await q.waitForTimeout(300);
       await q.screenshot({ path: path.join(salida, `vistas-${tema}.png`), omitBackground: true });
+      await q.close();
+    } else if (n === "compartir") {
+      const pc = (await p.screenshot()).toString("base64");
+      const q = await b.newPage({ viewport: { width: 660, height: 440 }, deviceScaleFactor: 2 });
+      await q.setContent(`<style>${marco}.pc{left:30px;top:12px;width:600px;border-radius:14px}</style><div class="pc"><img src="data:image/png;base64,${pc}">${botones}</div>`);
+      await q.waitForTimeout(300);
+      await q.screenshot({ path: path.join(salida, `compartir-${tema}.png`), omitBackground: true });
       await q.close();
     } else if (n === "app") {
       const pc = (await p.screenshot()).toString("base64");

@@ -39,7 +39,7 @@
         <img src="docs/img/enviar-claro.webp" alt="Tarjeta de un vídeo de 3,8 GB enviándose a una torre, al 65 %, con el gráfico de su velocidad">
       </picture>
       <h3>Envía lo que sea</h3>
-      <p>Arrastra archivos o carpetas hasta un equipo. En Android, desde el menú Compartir de cualquier app. Ves a qué velocidad va en cada momento y, si se corta, al repetirlo sigue por donde iba.</p>
+      <p>Arrastra archivos o carpetas hasta un equipo, o elige NexoDrop en el menú Compartir de cualquier app, también en el ordenador. Ves a qué velocidad va en cada momento y, si se corta, al repetirlo sigue por donde iba.</p>
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -57,7 +57,7 @@
         <img src="docs/img/cascos-claro.webp" alt="Unos cascos y los tres equipos que pueden usarlos, con la torre elegida">
       </picture>
       <h3>Los cascos, donde los necesitas</h3>
-      <p>Pásalos de un equipo a otro sin abrir los ajustes de Bluetooth. Nunca se mueven en mitad de una llamada.</p>
+      <p>Pásalos de un equipo a otro sin abrir los ajustes de Bluetooth. Nunca se mueven en mitad de una llamada, y los que no compartes ni se ven.</p>
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -68,11 +68,21 @@
       <p>Compara el código en las dos pantallas una vez y el equipo nuevo queda emparejado con todos los tuyos, no solo con ese.</p>
     </td>
   </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/img/compartir-oscuro.webp">
+        <img src="docs/img/compartir-claro.webp" width="640" alt="Ventana pequeña que sale al compartir doce archivos: debajo, una torre, un Pixel y un Galaxy entre los que elegir">
+      </picture>
+      <h3>Desde el menú Compartir de cualquier app</h3>
+      <p>Elige NexoDrop en el Finder, el Explorador, el navegador o tu app de fotos, y pulsa a quién. Los enlaces se abren allí directamente.</p>
+    </td>
+  </tr>
 </table>
 
 | | Mac y Windows | Android |
 |---|---|---|
-| **Enviar** | Arrastrando hasta el equipo | Desde Compartir o la app |
+| **Enviar** | Arrastrando hasta el equipo o desde Compartir | Desde Compartir o la app |
 | **Recibir** | También con la ventana cerrada | También con la app cerrada |
 | **Pegar lo copiado en otro equipo** | Automático | Automático |
 | **Copiar para los demás** | Automático | Con un toque |
@@ -136,6 +146,9 @@ La [última versión](https://github.com/afloresdz/nexodrop/releases/latest), pa
 | **Windows** | [NexoDrop-Windows.exe](https://github.com/afloresdz/nexodrop/releases/latest/download/NexoDrop-Windows.exe) | Más información → Ejecutar de todas formas |
 | **Android 11 o posterior** | [NexoDrop-Android.apk](https://github.com/afloresdz/nexodrop/releases/latest/download/NexoDrop-Android.apk) | Permitir «Instalar apps desconocidas» |
 
+En el Mac, NexoDrop aparece solo en el menú Compartir. En Windows se enciende en Ajustes y pide permiso de administrador una vez; sin
+él, está en el clic derecho → «Enviar a».
+
 El sistema avisa porque los instaladores aún no van firmados por un desarrollador registrado.
 
 ## Cómo está hecho
@@ -155,7 +168,8 @@ flowchart LR
 <summary><b>Mac y Windows</b></summary>
 <br>
 
-Hacen falta Rust 1.90+ y Node 22+. En Windows, además, las Build Tools de Visual Studio; en macOS, las herramientas de Xcode.
+Hacen falta Rust 1.90+ y Node 22+. En Windows, además, las Build Tools de Visual Studio con el SDK de Windows y, para el instalador,
+PowerShell 7; en macOS, las herramientas de Xcode.
 
 ```bash
 cd apps/desktop
