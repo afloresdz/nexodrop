@@ -40,6 +40,7 @@ Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System
 Get-Process | Where-Object { $_.ProcessName -in 'WWAHost', 'CloudExperienceHostBroker', 'SystemPropertiesPerformance', 'UserOOBEBroker', 'WebExperienceHostApp', 'msedgewebview2' -or $_.MainWindowTitle -eq 'Microsoft account' } | Stop-Process -Force
 
 Escape
+(New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Process $Instalador /S -Wait
 Bien 'instalada' (Test-Path $exe)
 Bien '«Enviar a» del Explorador' (Test-Path $enviar)
@@ -68,11 +69,13 @@ function Llega($que, $busca) {
 function Compartir($que, $cosa, $busca) {
   # El menú de Windows no siempre sale a la primera en estas máquinas.
   foreach ($vez in 1..3) {
-    Start-Process -WindowStyle Hidden windows\target\debug\origen.exe "`"$cosa`"" -RedirectStandardOutput origen.log
-    Start-Sleep 3; Pulsar 60 200; Start-Sleep 4
+    Start-Process -NoNewWindow windows\target\debug\origen.exe "`"$cosa`"" -RedirectStandardOutput origen.log
+    if (!(Esperar 10 { Abierta 'Origen' })) { 'MAL   la app que comparte no ha salido'; continue }
+    Start-Sleep 1; Pulsar 60 200; Start-Sleep 4
     if ($vez -eq 1) { Foto "menu $que" }
     $r = Elegir 'NexoDrop'; $r | Select-Object -First 8
     Start-Sleep 1; Get-Process origen -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Content origen.log | ForEach-Object { "      origen: $_" }
     if ($r -match 'pulsa') { break }
   }
   Llega $que $busca
