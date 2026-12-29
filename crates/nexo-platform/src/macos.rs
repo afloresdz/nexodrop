@@ -1,4 +1,5 @@
 use std::{
+    cell::RefCell,
     io,
     ptr::NonNull,
     sync::OnceLock,
@@ -19,6 +20,7 @@ use objc2_core_audio::{
     kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal,
     kAudioObjectSystemObject,
 };
+use objc2_core_bluetooth::{CBCentralManager, CBManager, CBManagerAuthorization};
 use objc2_foundation::NSString;
 use objc2_io_bluetooth::{
     IOBluetoothDevice, kBluetoothDeviceClassMajorAudio, kBluetoothDeviceClassMinorAudioCar,
@@ -87,6 +89,21 @@ fn quiet() -> &'static AnyObject {
     unsafe { &*(ptr as *const AnyObject) }
 }
 
+thread_local! {
+    /// Mientras existe, macOS está preguntando. Solo se usa en el hilo principal.
+    static ASKING: RefCell<Option<Retained<CBCentralManager>>> = const { RefCell::new(None) };
+}
+
+/// Si la persona deja usar el Bluetooth. IOBluetooth también lo pregunta, pero deja la app parada y sin ventanas hasta que contesta.
+fn allowed(_: MainThreadMarker) -> bool {
+    // SAFETY: solo lee el permiso, y desde macOS 10.15 existe siempre.
+    let answer = unsafe { CBManager::authorization_class() };
+    let pending = answer == CBManagerAuthorization::NotDetermined;
+    // SAFETY: crearlo basta para que macOS pregunte, y no espera.
+    ASKING.with_borrow_mut(|a| *a = pending.then(|| a.take().unwrap_or_else(|| unsafe { CBCentralManager::new() })));
+    answer == CBManagerAuthorization::AllowedAlways
+}
+
 fn device(address: &str, _: MainThreadMarker) -> io::Result<Retained<IOBluetoothDevice>> {
     let dashed = NSString::from_str(&address.replace(':', "-").to_ascii_lowercase());
     // SAFETY: estamos en el hilo principal, como exige IOBluetooth.
@@ -96,7 +113,10 @@ fn device(address: &str, _: MainThreadMarker) -> io::Result<Retained<IOBluetooth
 
 impl AudioRouter for Router {
     fn headsets(&self) -> io::Result<Vec<Headset>> {
-        Ok(run_on_main(|_| {
+        Ok(run_on_main(|m| {
+            if !allowed(m) {
+                return Vec::new();
+            }
             // SAFETY: hilo principal; `pairedDevices` devuelve objetos IOBluetoothDevice.
             let Some(paired) = (unsafe { IOBluetoothDevice::pairedDevices() }) else { return Vec::new() };
             paired
