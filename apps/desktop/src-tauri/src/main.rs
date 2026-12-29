@@ -155,6 +155,11 @@ fn set_headset_look(nexo: State<'_, Nexo>, address: String, look: Option<String>
 }
 
 #[tauri::command]
+fn share_headset(nexo: State<'_, Nexo>, address: String, shared: bool) {
+    nexo.share_headset(&address, shared);
+}
+
+#[tauri::command]
 async fn move_headset(nexo: State<'_, Nexo>, address: String, to: DeviceId) -> Res {
     nexo.move_headset(&address, to).await.map_err(text)
 }
@@ -401,7 +406,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             snapshot, send, pick_and_send, pick_downloads, cancel, reveal, clear_transfers, answer, pair,
             pair_address, forget, set_name, set_visibility, set_clipboard, set_follow_audio, set_prefs,
-            set_look, set_headset_look, move_headset, copy_again, clear_clips, clip_image, open_url, addresses,
+            set_look, set_headset_look, share_headset, move_headset, copy_again, clear_clips, clip_image, open_url, addresses,
             set_auto_update, look_for_update, update_now
         ])
         .setup(move |app| {

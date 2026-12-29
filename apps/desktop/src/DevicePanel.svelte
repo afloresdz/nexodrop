@@ -51,7 +51,7 @@
     <div class="group">
       <Switch label="Compartir lo que copio" on={d.prefs.clipboard} set={(clipboard) => set({ clipboard })} />
       <Switch label="Aceptar sus archivos" note="Sin preguntar cada vez" on={d.prefs.autoAccept} set={(autoAccept) => set({ autoAccept })} />
-      <Switch label="Turnarse los cascos" note="Nunca durante una llamada" on={d.prefs.headsets} set={(headsets) => set({ headsets })} />
+      <Switch label="Compartir los cascos" note="Para usarlos en uno o en otro. Nunca se mueven durante una llamada" on={d.prefs.headsets} set={(headsets) => set({ headsets })} />
     </div>
     {#if d.online && d.via}<p class="soft note">No está en tu red local. Mientras tanto no se turnan los cascos, y las imágenes de más de 1 MB no se copian solas.</p>{/if}
     {#if !d.family}

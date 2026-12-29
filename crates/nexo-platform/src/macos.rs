@@ -20,7 +20,11 @@ use objc2_core_audio::{
     kAudioObjectSystemObject,
 };
 use objc2_foundation::NSString;
-use objc2_io_bluetooth::{IOBluetoothDevice, kBluetoothDeviceClassMajorAudio};
+use objc2_io_bluetooth::{
+    IOBluetoothDevice, kBluetoothDeviceClassMajorAudio, kBluetoothDeviceClassMinorAudioCar,
+    kBluetoothDeviceClassMinorAudioHiFi, kBluetoothDeviceClassMinorAudioLoudspeaker,
+    kBluetoothDeviceClassMinorAudioSetTopBox, kBluetoothDeviceClassMinorAudioVideoDisplayAndLoudspeaker,
+};
 
 pub fn change_count() -> u64 {
     NSPasteboard::generalPasteboard().changeCount() as u64
@@ -41,6 +45,15 @@ pub fn is_concealed() -> bool {
 pub struct Router;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// Altavoces, coches y televisores también son «audio», pero nadie se los pasa de un equipo a otro.
+const NOT_WORN: [u32; 5] = [
+    kBluetoothDeviceClassMinorAudioLoudspeaker,
+    kBluetoothDeviceClassMinorAudioCar,
+    kBluetoothDeviceClassMinorAudioHiFi,
+    kBluetoothDeviceClassMinorAudioSetTopBox,
+    kBluetoothDeviceClassMinorAudioVideoDisplayAndLoudspeaker,
+];
 
 define_class!(
     /// Con un destino, `openConnection:` no bloquea el hilo principal (ni la interfaz).
@@ -80,7 +93,7 @@ impl AudioRouter for Router {
                 .iter()
                 .filter_map(|d| d.downcast::<IOBluetoothDevice>().ok())
                 .filter_map(|d| unsafe {
-                    if d.deviceClassMajor() != kBluetoothDeviceClassMajorAudio {
+                    if d.deviceClassMajor() != kBluetoothDeviceClassMajorAudio || NOT_WORN.contains(&d.deviceClassMinor()) {
                         return None;
                     }
                     Some(Headset {
@@ -88,6 +101,7 @@ impl AudioRouter for Router {
                         name: d.name().to_string(),
                         connected: d.isConnected(),
                         battery: None,
+                        low_energy: false,
                     })
                 })
                 .collect()

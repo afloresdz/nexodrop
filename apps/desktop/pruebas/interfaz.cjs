@@ -90,7 +90,7 @@ async function native(b, os, userAgent, scale) {
     const prefs = { clipboard: true, autoAccept: true, headsets: true }, each = { customLook: false, battery: null, charging: false };
     const device = (id, name, platform, form, look) => ({ id, name, platform, form, look, ...each, trusted: true, family: true, online: true, via: null, prefs });
     const state = {
-      me: { id: "yo", name: "Este", platform: os, form: "laptop", look: "", ...each, visibility: "trusted", clipboard: true, followAudio: true, downloads: "", port: 1, hasAudio: true, family: true, lanHidden: false, update: { auto: true, stage: "latest", version: null } },
+      me: { id: "yo", name: "Este", platform: os, form: "laptop", look: "", ...each, visibility: "trusted", clipboard: true, followAudio: true, downloads: "", port: 1, hasAudio: true, headsets: [], family: true, lanHidden: false, update: { auto: true, stage: "latest", version: null } },
       devices: [device("pc", "Torre", "windows", "desktop", "torre-pecera"), device("movil", "Pixel 10", "android", "phone", "pixel")], headsets: [], transfers: [], clips: [], prompts: [],
     };
     const calls = {}, heard = {};
@@ -144,6 +144,19 @@ async function headsets(b, view) {
   await p.mouse.up();
   const moved = await soon(async () => was !== (await place()));
   ok(`${view}: los cascos pasan de un equipo a otro`, hint && moved, hint && moved ? "" : JSON.stringify({ hint, moved }));
+  await p.close();
+}
+/** Los que no se comparten dejan de verse, y en los ajustes se vuelve atrás. */
+async function unshared(b) {
+  const p = await open(b, "", 1080, 720), them = p.locator(".headset .body");
+  await them.first().click();
+  await p.getByRole("switch", { name: /Compartir estos cascos/ }).click();
+  const gone = await soon(async () => !(await them.count()) && !(await p.locator(".panel").count()));
+  ok("los cascos que no se comparten dejan de verse", gone && (await soon(async () => (await p.locator("body").innerText()).includes("WH-1000XM5 ya no se comparten"))));
+  await p.getByRole("button", { name: "Ajustes de este equipo" }).click();
+  const back = p.getByRole("switch", { name: /WH-1000XM5/ });
+  await back.click();
+  ok("en los ajustes se vuelven a compartir", (await soon(async () => (await them.count()) === 1)) && (await back.getAttribute("aria-checked")) === "true");
   await p.close();
 }
 async function follow(b) {
@@ -202,7 +215,7 @@ const server = http.createServer((_, r) => { r.writeHead(200, { "content-type": 
   if (photos) fs.mkdirSync(photos, { recursive: true });
   const b = await require("playwright")[engine].launch();
   const all = [
-    () => moving(b, 380, 640), () => moving(b, 1080, 720), () => looks(b), () => follow(b),
+    () => moving(b, 380, 640), () => moving(b, 1080, 720), () => looks(b), () => follow(b), () => unshared(b),
     () => native(b, "macos", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)", 2),
     () => native(b, "windows", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0", 1.5),
     ...["row", "grid", "list"].flatMap((v) => [() => icons(b, v, 1080), () => icons(b, v, 380), () => files(b, v, 1080, 720), () => files(b, v, 380, 640), () => headsets(b, v)]),

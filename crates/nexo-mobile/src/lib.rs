@@ -67,6 +67,7 @@ enum Order {
     SetPrefs { device: DeviceId, prefs: DevicePrefs },
     SetLook { device: DeviceId, look: Option<String> },
     SetHeadsetLook { address: String, look: Option<String> },
+    ShareHeadset { address: String, shared: bool },
     MoveHeadset { address: String, to: DeviceId },
     Pair { device: DeviceId },
     PairAddress { address: String },
@@ -166,6 +167,7 @@ impl Engine {
             Order::SetPrefs { device, prefs } => n.set_prefs(device, prefs).map_err(text)?,
             Order::SetLook { device, look } => n.set_look(device, look.as_deref()).map_err(text)?,
             Order::SetHeadsetLook { address, look } => n.set_headset_look(&address, look.as_deref()),
+            Order::ShareHeadset { address, shared } => n.share_headset(&address, shared),
             Order::MoveHeadset { address, to } => self.wait(n.move_headset(&address, to)).map_err(text)?,
             Order::Pair { device } => self.wait(n.pair(device)).map_err(text)?,
             Order::PairAddress { address } => {

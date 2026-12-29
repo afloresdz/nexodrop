@@ -41,6 +41,8 @@ class Headsets(private val context: Context) {
                 put("name", d.alias ?: d.name ?: "Cascos")
                 put("connected", a2dp?.getConnectionState(d) == BluetoothProfile.STATE_CONNECTED)
                 battery(d)?.let { put("battery", it) }
+                // Los mismos cascos pueden estar dos veces: el motor deja una.
+                if (d.type == BluetoothDevice.DEVICE_TYPE_LE) put("low_energy", true)
             }
         }.toString()
     }

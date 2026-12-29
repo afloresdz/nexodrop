@@ -6,14 +6,20 @@
   import Mini from "./Mini.svelte";
   import Panel from "./Panel.svelte";
   import Shot from "./Shot.svelte";
+  import Switch from "./Switch.svelte";
 
-  let { headset: h, all, me, run, move, close }: {
-    headset: Headset; all: (Me | Device)[]; me: string; run: (p: Promise<unknown>) => Promise<boolean>; move: (h: Headset, to: string) => void; close: () => void;
+  let { headset: h, all, me, run, move, close, say }: {
+    headset: Headset; all: (Me | Device)[]; me: string; run: (p: Promise<unknown>) => Promise<boolean>; move: (h: Headset, to: string) => void; close: () => void; say: (t: string) => void;
   } = $props();
   const look = $derived({
     id: h.address, shelves: headsets, value: cans(h), custom: h.customLook, note: "Solo cambia cómo los ves en este equipo.",
     pick: (look: string | null) => void run(bridge.setHeadsetLook(h.address, look)),
   });
+  async function hide() {
+    // En cuanto deja de compartirse, desaparece también de aquí.
+    const { address, name } = h;
+    if (await run(bridge.shareHeadset(address, false))) { close(); say(`${name} ya no se comparten. Puedes cambiarlo en los ajustes.`); }
+  }
   const usable = (d: Me | Device) => h.known.includes(d.id) && (!("online" in d) || (d.online && !d.via));
 </script>
 
@@ -28,6 +34,7 @@
       </button>
     {/each}
   </div>
+  <div class="group"><Switch label="Compartir estos cascos" note="Si lo apagas, dejan de verse en todos tus equipos y NexoDrop no los mueve" on={true} set={hide} /></div>
   <p class="soft">También puedes arrastrar los cascos hasta otro equipo.</p>
 </Panel>
 

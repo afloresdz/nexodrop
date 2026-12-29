@@ -35,7 +35,7 @@ data class Me(
     val id: String, val name: String, override val platform: Platform = Platform.unknown, override val form: Form = Form.desktop,
     override val look: String = "", val customLook: Boolean = false, val battery: Int? = null, val charging: Boolean = false,
     val visibility: Visibility = Visibility.trusted, val clipboard: Boolean = true, val followAudio: Boolean = true,
-    val port: Int = 0,
+    val port: Int = 0, val headsets: List<MyHeadset> = emptyList(),
     /** Tiene otros equipos de la misma persona. */
     val family: Boolean = false,
     /** Una VPN de este móvil no deja pasar la red local. */
@@ -43,6 +43,10 @@ data class Me(
     /** Cómo va lo de actualizarse, si esta copia puede. */
     val update: Update? = null,
 ) : Drawn { override val key get() = id }
+
+/** Unos cascos emparejados con este móvil, o que no se comparten en ninguno. */
+@Immutable @Serializable
+data class MyHeadset(val address: String, val name: String, val shared: Boolean = true)
 
 /** [idle]: aún no se sabe. [ready]: bajada, y se instala sin preguntar. [manual]: la persona tiene que confirmarla. */
 enum class Stage { idle, latest, busy, ready, manual }

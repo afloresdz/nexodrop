@@ -96,6 +96,7 @@ struct Unit {
     address: Option<String>,
     name: String,
     active: bool,
+    low_energy: bool,
     controls: Vec<IKsControl>,
 }
 
@@ -103,7 +104,7 @@ impl AudioRouter for Router {
     fn headsets(&self) -> io::Result<Vec<Headset>> {
         Ok(units()?
             .into_iter()
-            .filter_map(|u| Some(Headset { address: u.address?, name: u.name, connected: u.active, battery: None }))
+            .filter_map(|u| Some(Headset { address: u.address?, name: u.name, connected: u.active, battery: None, low_energy: u.low_energy }))
             .collect())
     }
 
@@ -210,6 +211,7 @@ fn units() -> io::Result<Vec<Unit>> {
                 let container = store.GetValue(&key(DEVPKEY_Device_ContainerId))?;
                 let container = container_id(&container).unwrap_or_default();
                 let unit = units.entry(container.to_u128()).or_default();
+                unit.low_energy = id.to_ascii_lowercase().contains("bthle");
                 unit.address = unit.address.take().or_else(|| crate::address_in_device_id(&id));
                 unit.active |= endpoint.GetState()? == DEVICE_STATE_ACTIVE;
                 let name = store.GetValue(&key(DEVPKEY_DeviceInterface_FriendlyName))?.to_string();

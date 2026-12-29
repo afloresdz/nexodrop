@@ -84,7 +84,7 @@ const MAC: &str = "AC:80:0A:11:22:33";
 impl AudioRouter for FakeAudio {
     fn headsets(&self) -> std::io::Result<Vec<Headset>> {
         let connected = *self.air.holder.lock().unwrap() == Some(self.me);
-        Ok(vec![Headset { address: MAC.into(), name: "WH-1000XM5".into(), connected, battery: Some(80) }])
+        Ok(vec![Headset { address: MAC.into(), name: "WH-1000XM5".into(), connected, battery: Some(80), low_energy: false }])
     }
     fn connect(&self, _: &str) -> std::io::Result<()> {
         let mut h = self.air.holder.lock().unwrap();
@@ -544,6 +544,47 @@ async fn headphones_follow_the_sound() {
     *pc.playing.lock().unwrap() = true;
     until("los cascos siguen al sonido", || *air.holder.lock().unwrap() == Some("pc")).await;
     drop((a, b));
+}
+
+/// «No compartir» vale en todos los equipos: ni se ven, ni se piden, ni vienen solos con el sonido.
+#[tokio::test(flavor = "multi_thread")]
+async fn headphones_that_are_not_shared_disappear_everywhere_and_stay_put() {
+    let (a, b, _mac, pc, air) = audio_pair(false).await;
+    let seen = |p: &Peer| p.nexo.snapshot().headsets.len();
+    let mine = |p: &Peer| p.nexo.snapshot().me.headsets[0].shared;
+    a.nexo.share_headset(MAC, false);
+    until("no se ven en ninguno", || seen(&a) == 0 && seen(&b) == 0 && !mine(&b)).await;
+    // Se está con ellos puestos y aun así no salen: solo quedan en los ajustes, para poder volver atrás.
+    assert!(!mine(&a));
+    assert!(b.nexo.take_headset(MAC).await.is_err());
+    *pc.playing.lock().unwrap() = true;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(*air.holder.lock().unwrap(), Some("mac"));
+
+    // Y también en los ajustes de un equipo que no los tiene emparejados.
+    let c = peer("Móvil").await;
+    pair(&a, &c).await;
+    until("se puede volver atrás desde cualquiera", || {
+        c.nexo.snapshot().me.headsets.first().is_some_and(|h| h.name == "WH-1000XM5" && !h.shared)
+    }).await;
+
+    // Se vuelve atrás desde el otro equipo, y otra vez se ven en los dos.
+    *pc.playing.lock().unwrap() = false;
+    b.nexo.share_headset(MAC, true);
+    until("vuelven a los dos", || seen(&a) == 1 && seen(&b) == 1 && mine(&a)).await;
+}
+
+/// Quitarlo para un equipo lo quita en los dos lados, no solo en el que lo decide.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_does_not_take_turns_is_not_told_about_headphones() {
+    let (a, b, _mac, _pc, _air) = audio_pair(false).await;
+    let prefs = |headsets| DevicePrefs { headsets, ..Default::default() };
+    a.nexo.set_prefs(b.nexo.id(), prefs(false)).unwrap();
+    // En A no hay con quién turnarse. En B solo quedarían los suyos, y no los tiene puestos.
+    until("se van de los dos", || a.nexo.snapshot().headsets.is_empty() && b.nexo.snapshot().headsets.is_empty()).await;
+    assert!(b.nexo.take_headset(MAC).await.is_err());
+    a.nexo.set_prefs(b.nexo.id(), prefs(true)).unwrap();
+    until("vuelven", || b.nexo.snapshot().headsets.first().is_some_and(|h| h.known.len() == 2)).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

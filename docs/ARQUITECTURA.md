@@ -37,7 +37,10 @@ para actuar. La app de Android implementa ese `Host` en Kotlin y reutiliza todo 
    segundos de diferencia: fuera de eso vale la última en llegar, aunque un equipo tenga mal la hora. Tras escribir se relee
    lo escrito para no reenviarlo.
 8. **Cascos.** Pedir a quien los tiene que los suelte → conectar con reintentos → si falla, devolverlos. Nunca durante una
-   llamada; el cambio automático tampoco si allí suena algo.
+   llamada; el cambio automático tampoco si allí suena algo. Solo se ven los que tienen al menos dos equipos de los que comparten
+   cascos entre sí. Los que la persona no comparte no se ven ni se mueven en ninguno de los suyos: la decisión viaja con la familia y
+   vale la última. Cada equipo cuenta cuáles tiene solo a aquellos con los que los comparte, y los que el sistema da dos veces (por
+   Bluetooth clásico y de bajo consumo) se juntan en uno (`audio::unify`).
 
 ## Familia
 

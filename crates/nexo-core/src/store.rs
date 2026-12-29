@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     error::Result,
     family::Family,
+    headset::Choices,
     identity::{DeviceId, write_private},
     network::Spot,
     protocol::{Form, Platform},
@@ -77,6 +78,9 @@ pub(crate) struct Settings {
     /// Aspecto elegido para cada par de cascos, por dirección.
     #[serde(default)]
     pub headset_looks: BTreeMap<String, String>,
+    /// Qué cascos se comparten.
+    #[serde(default)]
+    pub headset_choices: Choices,
     #[serde(default)]
     pub trusted: BTreeMap<DeviceId, Trusted>,
     /// Cuáles de ellos son de la misma persona, y los que lo fueron.
@@ -112,6 +116,7 @@ impl Settings {
             auto_update: true,
             look: None,
             headset_looks: BTreeMap::new(),
+            headset_choices: Choices::default(),
             trusted: BTreeMap::new(),
             family: Family::default(),
         })

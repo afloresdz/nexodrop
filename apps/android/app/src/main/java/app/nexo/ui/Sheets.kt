@@ -112,7 +112,7 @@ fun DeviceSheet(d: Device, act: Act, close: () -> Unit, folder: () -> Unit, link
                     Group {
                         Toggle("Compartir lo que copio", on = d.prefs.clipboard) { set(d.prefs.copy(clipboard = it)) }
                         Toggle("Aceptar sus archivos", "Sin preguntar cada vez", d.prefs.autoAccept) { set(d.prefs.copy(autoAccept = it)) }
-                        Toggle("Turnarse los cascos", "Nunca durante una llamada", d.prefs.headsets) { set(d.prefs.copy(headsets = it)) }
+                        Toggle("Compartir los cascos", "Para usarlos en uno o en otro. Nunca se mueven durante una llamada", d.prefs.headsets) { set(d.prefs.copy(headsets = it)) }
                     }
                     if (d.online && d.via != null) Note("No está en tu red local. Mientras tanto no se turnan los cascos, y las imágenes de más de 1 MB no se copian solas.")
                     if (!d.family) Group {
@@ -162,7 +162,12 @@ fun HeadsetSheet(h: Headset, s: Snapshot, act: Act, close: () -> Unit) {
                 Portrait(cans(h), h.battery?.let { "$it % de batería" }.orEmpty(), null, h.name) { looks = true }
                 Group {
                     Place(s.me, s.me.name, h, "Este móvil", true) { act.move(h, s.me.id, s) }
-                    for (d in s.devices.filter { it.trusted }) Place(d, d.name, h, if (d.online && d.via != null) "En otra red" else "Escuchar aquí", d.online, d.via == null) { act.move(h, d.id, s) }
+                    for (d in s.devices.filter { it.trusted && it.prefs.headsets }) Place(d, d.name, h, if (d.online && d.via != null) "En otra red" else "Escuchar aquí", d.online, d.via == null) { act.move(h, d.id, s) }
+                }
+                Group {
+                    Toggle("Compartir estos cascos", "Si lo apagas, dejan de verse en todos tus equipos y NexoDrop no los mueve", true) {
+                        act.run { App.nexo.shareHeadset(h.address, false); act.say("${h.name} ya no se comparten. Puedes cambiarlo en los ajustes."); close() }
+                    }
                 }
             }
         }
@@ -208,8 +213,12 @@ fun SettingsSheet(me: Me, act: Act, askBluetooth: () -> Unit, askBattery: () -> 
                     Toggle("Portapapeles compartido", "Lo que copies en los demás llega solo. Lo de aquí se manda con un toque.", me.clipboard) { act.run { App.nexo.setClipboard(it) } }
                     if (App.nexo.headsets.present) {
                         if (App.nexo.headsets.allowed) Toggle("Los cascos siguen al sonido", "Vienen solos cuando algo suena aquí y el otro equipo está en silencio", me.followAudio) { act.run { App.nexo.setFollowAudio(it) } }
-                        else Entry("Turnarse los cascos", "Permite el Bluetooth para traerlos y soltarlos desde aquí", after = { Pill("Permitir", tone = Tone.main, onClick = askBluetooth) })
+                        else Entry("Compartir los cascos", "Permite el Bluetooth para traerlos y soltarlos desde aquí", after = { Pill("Permitir", tone = Tone.main, onClick = askBluetooth) })
                     }
+                }
+                if (me.headsets.isNotEmpty()) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(7.dp)) {
+                    Line("Cascos que compartes", Type.small, C.soft, Modifier.padding(start = 4.dp))
+                    Group { for (h in me.headsets) Toggle(h.name, if (h.shared) null else "No se ven en tus equipos", h.shared) { act.run { App.nexo.shareHeadset(h.address, it) } } }
                 }
                 Group {
                     Toggle("Disponible con la app cerrada", "Para recibir en cualquier momento. Android muestra un aviso fijo.", background) {

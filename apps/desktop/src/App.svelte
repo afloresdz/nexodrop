@@ -108,6 +108,7 @@
     if (to && to !== h.on) moveHeadset(h, to);
   }
   async function moveHeadset(h: Headset, to: string) {
+    if (s?.devices.some((d) => d.id === to && !d.prefs.headsets)) return say(`Con ${nameOf(to)} no compartes los cascos.`, true);
     if (!h.known.includes(to)) return say(`Empareja antes ${h.name} con ${nameOf(to)} por Bluetooth.`, true);
     if (await run(bridge.moveHeadset(h.address, to))) say(`${h.name} en ${nameOf(to)}`);
   }
@@ -167,7 +168,7 @@
     </div>
 
     {#if device}{#key device.id}<DevicePanel {device} {run} {close} {say} />{/key}
-    {:else if headset}{#key headset.address}<HeadsetPanel {headset} {run} all={[s.me, ...s.devices.filter((d) => d.trusted)]} me={s.me.id} {close} move={moveHeadset} />{/key}
+    {:else if headset}{#key headset.address}<HeadsetPanel {headset} {run} all={[s.me, ...s.devices.filter((d) => d.trusted && d.prefs.headsets)]} me={s.me.id} {close} {say} move={moveHeadset} />{/key}
     {:else if open?.kind === "settings"}<SettingsPanel me={s.me} {run} {close} />{/if}
   </main>
 

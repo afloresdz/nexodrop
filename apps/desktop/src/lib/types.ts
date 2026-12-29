@@ -7,6 +7,8 @@ export interface Me {
   id: string; name: string; platform: Platform; form: Form; look: string; customLook: boolean;
   battery: number | null; charging: boolean; visibility: Visibility;
   clipboard: boolean; followAudio: boolean; downloads: string; port: number; hasAudio: boolean;
+  /** Los emparejados con este equipo y los que no se comparten en ninguno. */
+  headsets: { address: string; name: string; shared: boolean }[];
   /** Tiene otros equipos de la misma persona. */
   family: boolean;
   /** Una VPN de este equipo no deja pasar la red local. */
@@ -84,6 +86,8 @@ export interface Bridge {
   /** `null` vuelve al aspecto detectado. */
   setLook(device: string, look: string | null): Promise<void>;
   setHeadsetLook(address: string, look: string | null): Promise<void>;
+  /** Vale para todos los equipos de la persona. */
+  shareHeadset(address: string, shared: boolean): Promise<void>;
   moveHeadset(address: string, to: string): Promise<void>;
   copyAgain(clip: number): Promise<void>;
   clearClips(): Promise<void>;

@@ -13,7 +13,7 @@ export function demoBridge(): Bridge {
   const s: Snapshot = {
     me: {
       id: "a1mac", name: "MacBook Pro", platform: "macos", form: "laptop", look: "macbook-pro", customLook: false, battery: 82, charging: false,
-      visibility: "trusted", clipboard: true, followAudio: true, downloads: "~/Descargas", port: 47821, hasAudio: true, family: true, lanHidden: false,
+      visibility: "trusted", clipboard: true, followAudio: true, downloads: "~/Descargas", port: 47821, hasAudio: true, headsets: [{ address: "AC:80:0A:11:22:33", name: "WH-1000XM5", shared: true }, { address: "14:3F:A6:44:55:66", name: "AirPods Pro de Lucía", shared: false }], family: true, lanHidden: false,
       update: { auto: true, stage: "latest", version: null },
     },
     devices: [
@@ -65,6 +65,7 @@ export function demoBridge(): Bridge {
     push();
   };
   let emit = (_: Snapshot) => {};
+  const all = s.headsets;
   const push = () => { s.me.family = s.devices.some((d) => d.family); emit(structuredClone(s)); };
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const find = (id: string) => s.devices.find((d) => d.id === id);
@@ -161,6 +162,11 @@ export function demoBridge(): Bridge {
     async setPrefs(id, p) { const d = find(id); if (d) d.prefs = p; push(); },
     async setLook(id, look) { const d = id === s.me.id ? s.me : find(id); if (d) dress(d, id, look); },
     async setHeadsetLook(address, look) { const h = s.headsets.find((h) => h.address === address); if (h) dress(h, address, look); },
+    async shareHeadset(address, shared) {
+      s.me.headsets.find((h) => h.address === address)!.shared = shared;
+      s.headsets = all.filter((h) => s.me.headsets.find((m) => m.address === h.address)?.shared);
+      push();
+    },
     async moveHeadset(address, to) {
       const h = s.headsets.find((h) => h.address === address);
       if (!h) return;

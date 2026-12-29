@@ -114,6 +114,7 @@ class Nexo(private val context: Context) {
     suspend fun setPrefs(device: String, prefs: Prefs) = order("setPrefs", "device" to device, "prefs" to json.encodeToJsonElement(prefs))
     suspend fun setLook(device: String, look: String?) = order("setLook", "device" to device, "look" to look)
     suspend fun setHeadsetLook(address: String, look: String?) = order("setHeadsetLook", "address" to address, "look" to look)
+    suspend fun shareHeadset(address: String, shared: Boolean) = order("shareHeadset", "address" to address, "shared" to shared)
     suspend fun moveHeadset(address: String, to: String) = order("moveHeadset", "address" to address, "to" to to)
     suspend fun pair(device: String) = order("pair", "device" to device)
     suspend fun pairAddress(address: String) = order("pairAddress", "address" to address)

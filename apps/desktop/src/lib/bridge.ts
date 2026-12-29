@@ -41,6 +41,7 @@ async function tauriBridge(): Promise<Bridge> {
     setPrefs: (device, prefs) => call("set_prefs")({ device, prefs }),
     setLook: (device, look) => call("set_look")({ device, look }),
     setHeadsetLook: (address, look) => call("set_headset_look")({ address, look }),
+    shareHeadset: (address, shared) => call("share_headset")({ address, shared }),
     moveHeadset: (address, to) => call("move_headset")({ address, to }),
     copyAgain: (clip) => call("copy_again")({ clip }),
     clearClips: () => call("clear_clips")(),

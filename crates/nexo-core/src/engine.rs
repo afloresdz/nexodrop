@@ -11,7 +11,7 @@ use tokio::sync::{broadcast, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    audio::{AudioRouter, Headset},
+    audio::{self, AudioRouter, Headset},
     catalog,
     clipboard::{ClipContent, ClipRead, Clipboard},
     discovery::{Announcement, Discovery, Found, instance},
@@ -355,6 +355,7 @@ impl Nexo {
                 downloads: s.settings.downloads.clone(),
                 port: self.port(),
                 has_audio: self.0.host.audio.is_some(),
+                headsets: s.my_headsets(),
                 family: s.settings.family.others(me).next().is_some(),
                 // Si aun así están todos conectados, no hay nada que arreglar.
                 lan_hidden: s.lan_hidden && !s.settings.trusted.keys().any(|id| s.close_by(*id))
@@ -430,6 +431,8 @@ impl Nexo {
     pub fn set_prefs(&self, id: DeviceId, prefs: DevicePrefs) -> Result<()> {
         self.state().settings.trusted.get_mut(&id).ok_or(Error::UnknownDevice)?.prefs = prefs;
         self.save();
+        // Los cascos que se le cuentan dependen de esto.
+        self.broadcast_status();
         Ok(())
     }
 
@@ -790,7 +793,7 @@ impl Nexo {
             look: self.my_look(&s),
             battery: s.battery.map(|b| b.0),
             charging: s.battery.is_some_and(|b| b.1),
-            headsets: s.headsets.clone(),
+            ..Default::default()
         }
     }
 
@@ -801,8 +804,13 @@ impl Nexo {
 
     /// A un desconocido solo se le dice el nombre y el tipo de equipo.
     fn status_for(&self, id: DeviceId) -> Status {
-        let status = self.my_status();
-        if self.state().trusted(id).is_some() {
+        let mut status = self.my_status();
+        let s = self.state();
+        if s.trusted(id).is_some() {
+            status.headsets = s.headsets_for(id);
+            if s.settings.family.has(id) {
+                status.headset_choices = s.settings.headset_choices.clone();
+            }
             return status;
         }
         Status {
@@ -830,14 +838,19 @@ impl Nexo {
         status.name = clean_name(&status.name);
         status.battery = status.battery.map(|b| b.min(100));
         status.headsets.truncate(16);
+        status.headsets = audio::unify(std::mem::take(&mut status.headsets));
         status.look = catalog::clean(&status.look);
-        let renamed = {
+        let (mut renamed, mut chosen) = (false, false);
+        {
             let mut s = self.state();
             let late = s.status.get(&id).is_some_and(|known| status.seq < known.seq);
             if late || s.link(id).is_none() {
                 return;
             }
-            let renamed = s.settings.trusted.get_mut(&id).is_some_and(|t| {
+            if s.settings.family.has(id) {
+                chosen = s.settings.headset_choices.merge(std::mem::take(&mut status.headset_choices));
+            }
+            renamed |= s.settings.trusted.get_mut(&id).is_some_and(|t| {
                 let known = (&t.name, t.platform, t.form, &t.look);
                 if known == (&status.name, status.platform, status.form, &status.look) {
                     return false;
@@ -847,9 +860,11 @@ impl Nexo {
                 true
             });
             s.status.insert(id, status);
-            renamed
-        };
-        if renamed { self.save() } else { self.touch() }
+        }
+        if renamed || chosen { self.save() } else { self.touch() }
+        if chosen {
+            self.broadcast_status();
+        }
     }
 
     async fn handle(&self, id: DeviceId, conn: Connection, mut send: SendStream, mut recv: RecvStream) -> Result<()> {

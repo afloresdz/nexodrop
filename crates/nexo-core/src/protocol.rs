@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{audio::Headset, clipboard::ClipContent, family::Relative, identity::DeviceId};
+use crate::{audio::Headset, clipboard::ClipContent, family::Relative, headset::Choices, identity::DeviceId};
 
 /// Límite para desconocidos y para dispositivos emparejados (caben imágenes copiadas).
 pub(crate) const LIMIT_STRANGER: usize = 1 << 20;
@@ -63,6 +63,8 @@ pub struct Status {
     pub battery: Option<u8>,
     pub charging: bool,
     pub headsets: Vec<Headset>,
+    /// Qué cascos se comparten, según la persona. Solo entre sus equipos.
+    pub headset_choices: Choices,
     /// Crece con cada envío: los estados van por flujos distintos y pueden adelantarse.
     pub seq: u64,
 }

@@ -37,6 +37,16 @@
       <Switch label="Los cascos siguen al sonido" note="Vienen solos cuando algo suena aquí y el otro equipo está en silencio" on={me.followAudio} set={(v) => run(bridge.setFollowAudio(v))} />
     {/if}
   </div>
+  {#if me.headsets.length}
+    <div>
+      <h2>Cascos que compartes</h2>
+      <div class="group">
+        {#each me.headsets as h (h.address)}
+          <Switch label={h.name} note={h.shared ? "" : "No se ven en tus equipos"} on={h.shared} set={(v) => run(bridge.shareHeadset(h.address, v))} />
+        {/each}
+      </div>
+    </div>
+  {/if}
   <button class="group dir" onclick={() => run(bridge.pickDownloads())}>
     <Icon name="download-simple" size={20} />
     <span>Guardar lo recibido en<strong class="cut" title={me.downloads}>{me.downloads}</strong></span>
@@ -61,6 +71,7 @@
 </Panel>
 
 <style>
+  h2 { margin: 0 0 7px 6px; font-size: 14px; font-weight: 580; letter-spacing: 0; color: var(--soft); }
   label { display: grid; gap: 7px; font-size: 14px; color: var(--soft); flex: none; }
   section { --logo: 22px; flex: none; display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding: 0 8px; min-height: 22px; }
   .field { font-size: 16px; color: var(--ink); }

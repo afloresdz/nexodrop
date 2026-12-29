@@ -41,6 +41,7 @@ pub struct Me {
     pub downloads: PathBuf,
     pub port: u16,
     pub has_audio: bool,
+    pub headsets: Vec<MyHeadset>,
     /// Tiene otros equipos de la misma persona.
     pub family: bool,
     /// Una VPN de este equipo no deja pasar la red local, y por eso no se ve a los demás.
@@ -94,6 +95,14 @@ pub struct Device {
     /// Por dónde va la conexión, si no es por la red local.
     pub via: Option<Via>,
     pub prefs: DevicePrefs,
+}
+
+/// Unos cascos emparejados con este equipo, se compartan o no.
+#[derive(Clone, Debug, Serialize)]
+pub struct MyHeadset {
+    pub address: String,
+    pub name: String,
+    pub shared: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
