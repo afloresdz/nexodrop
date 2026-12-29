@@ -124,7 +124,9 @@ abierta() {
 contar() {
   echo "--- lo que ha pedido"; cat "$t/web.log" || true
   echo "--- la app"; tail -50 "$t/app.log" 2> /dev/null || true
-  [ "$RUNNER_OS" = Linux ] && adb logcat -d | grep -iE "nexo|PackageInstaller|PackageManager.*nexo" | tail -60 || true
+  [ "$RUNNER_OS" = Linux ] || return 0
+  echo "--- la red"; adb shell dumpsys connectivity | grep -E "Active default network|NetworkAgentInfo" | cut -c1-400 | head -8 || true
+  echo "--- el sistema"; adb logcat -d | grep -iE "nexo|PackageInstaller" | grep -v artd | tail -60 || true
 }
 
 actualizar() {

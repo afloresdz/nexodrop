@@ -16,6 +16,8 @@ use tokio::{sync::Notify, time::Instant};
 /// Al arrancar hay cosas más urgentes.
 const FIRST: Duration = Duration::from_secs(20);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
+/// Si no se ha podido mirar. Al encender un portátil, el wifi suele llegar después que la app.
+const RETRY: Duration = Duration::from_secs(10 * 60);
 const TICK: Duration = Duration::from_secs(5);
 /// Tiempo sin usarse antes de cambiarla: justo después de cerrar la ventana puede estar empezando otra cosa.
 const QUIET: u32 = 4;
@@ -76,10 +78,8 @@ async fn watch(app: AppHandle, nexo: Nexo, updates: Arc<Updates>, place: Place) 
         };
         let auto = nexo.snapshot().me.update.is_some_and(|u| u.auto);
         if asked || Instant::now() >= next {
-            next = Instant::now() + EVERY;
-            if asked || auto {
-                look(&nexo, &updates, &place, &dir).await;
-            }
+            let done = !(asked || auto) || look(&nexo, &updates, &place, &dir).await;
+            next = Instant::now() + if done { EVERY } else { RETRY };
         }
         let idle = app.webview_windows().is_empty() && !nexo.busy();
         quiet = if auto && idle && updates.ready().is_some() { quiet + 1 } else { 0 };
@@ -90,7 +90,8 @@ async fn watch(app: AppHandle, nexo: Nexo, updates: Arc<Updates>, place: Place) 
     }
 }
 
-async fn look(nexo: &Nexo, updates: &Updates, place: &Place, dir: &Path) {
+/// Devuelve `false` si no se ha podido.
+async fn look(nexo: &Nexo, updates: &Updates, place: &Place, dir: &Path) -> bool {
     let before = updates.ready().map(|r| r.version);
     if before.is_none() {
         nexo.set_update(UpdateStage::Busy, None);
@@ -112,8 +113,10 @@ async fn look(nexo: &Nexo, updates: &Updates, place: &Place, dir: &Path) {
             tracing::info!("actualizaciones: {e}");
             let stage = if before.is_some() { UpdateStage::Ready } else { UpdateStage::Idle };
             nexo.set_update(stage, before);
+            return false;
         }
     }
+    true
 }
 
 enum Found {

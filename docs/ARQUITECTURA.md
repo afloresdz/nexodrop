@@ -148,7 +148,7 @@ el menú del sistema y mira qué ventana sale.
 
 Junto a los instaladores se publica `NexoDrop-version.txt`: la versión y la huella SHA-256 de cada archivo, firmadas con la clave de
 [FIRMA.md](FIRMA.md). Las apps llevan dentro la huella de esa clave. Piden la lista veinte segundos después de arrancar y cada seis
-horas. `update.rs`, en `nexo-core`, decide si es auténtica y más nueva; bajarla e instalarla es cosa de cada sistema.
+horas; si no pueden, lo repiten a los diez minutos. `update.rs`, en `nexo-core`, decide si es auténtica y más nueva; bajarla e instalarla es cosa de cada sistema.
 
 - **Quien solo controle la descarga no puede colar nada**: sin la clave no hay lista válida, y lo que no coincida con la huella se
   tira. Tampoco vale volver a una versión anterior.

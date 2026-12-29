@@ -8,6 +8,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageInstaller.SessionParams
 import android.net.ConnectivityManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.content.IntentCompat
 import app.nexo.App
 import app.nexo.engine.Release
@@ -51,17 +52,20 @@ class Updates(private val context: Context) {
         nexo.setUpdate(Stage.idle)
         Notices(context).updateGone()
         delay(20_000)
+        var next = 0L
         while (true) {
-            if (auto && !metered()) look()
-            // Sin nadie delante: al instalar, Android cierra la app y la vuelve a arrancar.
-            for (i in 1..CHECKS) {
-                val new = ready?.version
-                if (auto && silent && new != null && new != tried && !App.inUse && nexo.state.value?.busy == false) {
-                    tried = new
-                    runCatching { install() }
-                }
-                delay(EVERY / CHECKS)
+            // Con datos móviles o sin red se espera al wifi: en cuanto llega, se mira.
+            if (auto && SystemClock.elapsedRealtime() >= next && !metered()) {
+                val done = look()
+                next = SystemClock.elapsedRealtime() + if (done) EVERY else RETRY
             }
+            // Sin nadie delante: al instalar, Android cierra la app y la vuelve a arrancar.
+            val new = ready?.version
+            if (auto && silent && new != null && new != tried && !App.inUse && nexo.state.value?.busy == false) {
+                tried = new
+                runCatching { install() }
+            }
+            delay(TICK)
         }
     }
 
@@ -176,7 +180,8 @@ class Updates(private val context: Context) {
 
     private companion object {
         const val EVERY = 6 * 3600_000L
-        const val CHECKS = 180
+        const val RETRY = 600_000L
+        const val TICK = 120_000L
     }
 }
 
