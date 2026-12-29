@@ -1,4 +1,4 @@
-# Hace el paquete con el que NexoDrop sale en el menú Compartir de Windows: hacer.ps1 <versión> <carpeta de salida>
+﻿# Hace el paquete con el que NexoDrop sale en el menú Compartir de Windows: hacer.ps1 <versión> <carpeta de salida>
 # Windows exige que vaya firmado por alguien de confianza en el equipo. La clave nace aquí, firma este único paquete y se destruye:
 # el certificado que acompaña a la app no sirve para firmar nada más.
 param([Parameter(Mandatory)][string]$Version, [Parameter(Mandatory)][string]$Salida)
@@ -19,5 +19,5 @@ $firma = New-SelfSignedCertificate -Type Custom -Subject 'CN=NexoDrop' -Friendly
 try {
   Usar signtool @('sign', '/fd', 'SHA256', '/sha1', $firma.Thumbprint, $paquete)
   Export-Certificate -Cert $firma -FilePath (Join-Path $Salida 'NexoDrop.cer') | Out-Null
-} finally { Remove-Item -DeleteKey "Cert:\CurrentUser\My\$($firma.Thumbprint)" }
+} finally { Remove-Item -Path "Cert:\CurrentUser\My\$($firma.Thumbprint)" -DeleteKey }
 Remove-Item -Recurse $obra

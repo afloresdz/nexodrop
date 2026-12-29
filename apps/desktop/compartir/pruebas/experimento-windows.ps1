@@ -1,5 +1,7 @@
-# EXPERIMENTO: ¿acepta Windows el paquete con un certificado que nace en la compilación, y dónde tiene que estar?
+﻿# EXPERIMENTO: ¿acepta Windows el paquete con un certificado que nace en la compilación, y dónde tiene que estar?
 $ErrorActionPreference = 'Continue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+"UAC: $((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA)"
 Set-Location "$PSScriptRoot\.."
 (Get-ComputerInfo -Property OsName, OsBuildNumber, OsArchitecture | Format-List | Out-String).Trim()
 "quién: $(whoami), sesión $((Get-Process -Id $PID).SessionId), interactiva $([Environment]::UserInteractive), administrador $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators'))"
@@ -7,23 +9,17 @@ $app = "$env:LOCALAPPDATA\NexoDrop"
 New-Item -ItemType Directory -Force "$app\compartir" | Out-Null
 Copy-Item pruebas\windows\target\debug\destino.exe "$app\nexo-desktop.exe"
 Copy-Item ..\src-tauri\icons\128x128.png "$app\compartir\logo.png"
-& .\windows\hacer.ps1 0.1.6 "$app\compartir"
-Get-ChildItem -Recurse $app | ForEach-Object { "$($_.Length) $($_.FullName)" }
-function Registrar($cuando) {
-  "== registrar $cuando"
-  try { Add-AppxPackage -Path "$app\compartir\NexoDrop.msix" -ExternalLocation $app -ErrorAction Stop } catch { ($_.Exception.Message -split "`n")[0..2] }
-  $p = Get-AppxPackage NexoDrop.Compartir
-  if ($p) { "bien: $($p.PackageFullName) en $($p.InstallLocation), $($p.SignatureKind), $($p.Status)" }
-  [bool]$p | Out-Null
-}
-Registrar 'sin confianza'
-Import-Certificate "$app\compartir\NexoDrop.cer" -CertStoreLocation Cert:\CurrentUser\TrustedPeople | Out-Null
-Registrar 'con el certificado en Personas de confianza del usuario'
-if (!(Get-AppxPackage NexoDrop.Compartir)) {
-  Import-Certificate "$app\compartir\NexoDrop.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
-  Registrar 'con el certificado en Personas de confianza del equipo'
-}
-if (!(Get-AppxPackage NexoDrop.Compartir)) { Get-AppxLog | Select-Object -First 20 | ForEach-Object Message; exit 1 }
+& pwsh -NoProfile -File windows\hacer.ps1 0.1.6 "$app\compartir" | Select-Object -Last 3
+"claves que quedan: $(@(Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=NexoDrop').Count)"
+$c = Import-Certificate "$app\compartir\NexoDrop.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+Add-AppxPackage -Path "$app\compartir\NexoDrop.msix" -ExternalLocation $app
+Remove-Item "Cert:\LocalMachine\TrustedPeople\$($c.Thumbprint)"
+Get-AppxPackage NexoDrop.Compartir | Format-List PackageFullName, InstallLocation, SignatureKind, Status
+"confianza que queda: $(@(Get-ChildItem Cert:\LocalMachine\TrustedPeople).Count)"
+Get-ChildItem 'HKCU:\Software\Classes\Extensions\ContractId\Windows.ShareTarget\PackageId' | ForEach-Object { "destino: $($_.PSChildName)" }
+# El asistente de bienvenida tapa la pantalla en la máquina de Windows 11.
+Get-Process | Where-Object { $_.ProcessName -in 'WWAHost', 'CloudExperienceHostBroker', 'SystemPropertiesPerformance', 'UserOOBEBroker', 'WebExperienceHostApp', 'msedgewebview2' -or $_.MainWindowTitle -eq 'Microsoft account' } | ForEach-Object { "cierra $($_.ProcessName)"; Stop-Process $_ -Force }
+Start-Sleep 2
 $archivo = "$env:USERPROFILE\Documents\prueba compartir.txt"
 'hola' | Set-Content $archivo
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -35,16 +31,21 @@ function Foto($nombre) {
   $m = New-Object IO.MemoryStream; $c.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg)
   "FOTO $nombre $([Convert]::ToBase64String($m.ToArray()))"
 }
-foreach ($que in $archivo, 'https://example.com/a?b=c', 'Un texto suelto') {
+foreach ($que in $archivo, 'https://example.com/a', 'Un texto suelto') {
   "-- $que"
-  $o = Start-Process -PassThru pruebas\windows\target\debug\origen.exe "`"$que`"" -RedirectStandardOutput origen.log -RedirectStandardError origen.err
+  foreach ($modo in 'normal', 'limitado') {
+  "- $modo"
+  Set-Content origen.cmd "@`"$PWD\pruebas\windows\target\debug\origen.exe`" `"$que`" > `"$PWD\origen.log`" 2>&1"
+  if ($modo -eq 'normal') { Start-Process -WindowStyle Hidden origen.cmd } else { runas /trustlevel:0x20000 "cmd /c start /min $PWD\origen.cmd" }
   Start-Sleep 5
   Foto "menu"
-  powershell -NoProfile -File pruebas\elegir.ps1
+  powershell -NoProfile -File pruebas\elegir.ps1 -Segundos 8 | Select-Object -First 14 | ForEach-Object { $_.Substring(0, [Math]::Min(400, $_.Length)) }
   Start-Sleep 4
   Foto "despues"
-  Get-Content origen.log, origen.err
-  if (!$o.HasExited) { Stop-Process $o }
+  Get-Content origen.log
+  Get-Process origen -ErrorAction SilentlyContinue | Stop-Process -Force
+  if (Test-Path "$app\recibido.log") { break }
+  }
 }
 '== lo que ha recibido'; Get-Content "$app\recibido.log"
 '== quitar'

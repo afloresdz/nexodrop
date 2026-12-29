@@ -1,4 +1,4 @@
-# Pulsa NexoDrop en el menú Compartir que esté abierto, como haría una persona. Dice qué aplicaciones salen en él.
+﻿# Pulsa NexoDrop en el menú Compartir que esté abierto, como haría una persona. Dice qué aplicaciones salen en él.
 param([string]$Nombre = 'NexoDrop', [int]$Segundos = 25)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $raiz = [Windows.Automation.AutomationElement]::RootElement
