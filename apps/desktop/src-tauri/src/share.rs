@@ -90,8 +90,14 @@ fn show(app: &AppHandle, new: View) {
         .minimizable(false)
         // Sale encima de la app desde la que se comparte.
         .always_on_top(true)
+        // Si el Mac deja activa la otra app, que el primer clic ya elija equipo.
+        .accept_first_mouse(true)
         .center();
     dress(window, 14.0);
+    #[cfg(target_os = "macos")]
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        let _ = w.set_focus();
+    }
 }
 
 /// Lo compartido con lo que se ha arrancado, o lo que ha traído otro arranque.
