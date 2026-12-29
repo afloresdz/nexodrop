@@ -2,6 +2,7 @@
 // aparte y encerrada. No decide nada: recoge lo compartido, se lo da a NexoDrop, que pregunta a quién, y termina.
 #import <AppKit/AppKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <os/log.h>
 
 /// Los textos y enlaces van por un portapapeles propio; el de la persona no se toca.
 static NSString *const kBoard = @"app.nexo.desktop.compartir";
@@ -32,10 +33,11 @@ static NSString *const kBoard = @"app.nexo.desktop.compartir";
 }
 
 - (void)take:(NSItemProvider *)one into:(dispatch_group_t)all {
+    os_log_error(OS_LOG_DEFAULT, "EXPERIMENTO tipos: %{public}@", one.registeredTypeIdentifiers);
     void (^load)(NSString *, void (^)(id)) = ^(NSString *type, void (^then)(id)) {
         dispatch_group_enter(all);
         [one loadItemForTypeIdentifier:type options:nil completionHandler:^(id<NSSecureCoding> got, NSError *error) {
-            if (error) NSLog(@"no se puede leer %@: %@", type, error);
+            if (error) os_log_error(OS_LOG_DEFAULT, "no se puede leer %{public}@: %{public}@", type, error);
             dispatch_async(dispatch_get_main_queue(), ^{ then(got); dispatch_group_leave(all); });
         }];
     };
@@ -57,7 +59,7 @@ static NSString *const kBoard = @"app.nexo.desktop.compartir";
         dispatch_group_enter(all);
         [one loadFileRepresentationForTypeIdentifier:one.registeredTypeIdentifiers.firstObject completionHandler:^(NSURL *from, NSError *error) {
             NSURL *kept = from ? [self keep:from] : nil;
-            if (!kept) NSLog(@"no se puede guardar %@: %@", one.registeredTypeIdentifiers, error);
+            if (!kept) os_log_error(OS_LOG_DEFAULT, "no se puede guardar %{public}@: %{public}@", one.registeredTypeIdentifiers, error);
             dispatch_async(dispatch_get_main_queue(), ^{ if (kept) [self->_files addObject:kept]; dispatch_group_leave(all); });
         }];
     }
@@ -72,11 +74,13 @@ static NSString *const kBoard = @"app.nexo.desktop.compartir";
 }
 
 - (void)give:(NSExtensionContext *)context {
+    os_log_error(OS_LOG_DEFAULT, "EXPERIMENTO recogido: %{public}@ | %{public}@ | %{public}@", _files, _link, _text);
     // NexoDrop.app/Contents/PlugIns/Compartir.appex
     NSURL *app = NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
     NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
     void (^end)(NSRunningApplication *, NSError *) = ^(NSRunningApplication *running, NSError *error) {
-        if (error) NSLog(@"NexoDrop no se abre: %@", error);
+        os_log_error(OS_LOG_DEFAULT, "EXPERIMENTO abierto: %{public}@ %{public}@", running, error);
+        if (error) os_log_error(OS_LOG_DEFAULT, "NexoDrop no se abre: %{public}@", error);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (error) [context cancelRequestWithError:error];
             else [context completeRequestReturningItems:@[] completionHandler:nil];

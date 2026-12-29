@@ -3,16 +3,21 @@ name: Experimento
 # Temporal: qué aceptan macOS y Windows para salir en su menú Compartir.
 on:
   workflow_dispatch:
+    inputs:
+      cual:
+        type: choice
+        options: [mac, windows]
 
 permissions:
   contents: read
 
 jobs:
   mac:
+    if: inputs.cual == 'mac'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-26]
+        os: [macos-latest]
         firma: [propia, adhoc]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -20,6 +25,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: bash apps/desktop/compartir/pruebas/experimento-mac.sh ${{ matrix.firma }}
   windows:
+    if: inputs.cual == 'windows'
     strategy:
       fail-fast: false
       matrix:
