@@ -49,7 +49,7 @@
   <header>
     <h2>Reciente</h2>
     {#if any}
-      <div class="tabs" role="radiogroup" aria-label="Qué mostrar">
+      <div class="seg" role="radiogroup" aria-label="Qué mostrar">
         {#each tabs as [id, label] (id)}
           <button role="radio" aria-checked={show === id} class={{ on: show === id }} onclick={() => (show = id)}>{label}</button>
         {/each}
@@ -78,10 +78,6 @@
   section { position: relative; }
   header { display: flex; align-items: center; gap: 14px; padding: 0 28px; min-height: 36px; }
   h2 { font-size: 22px; font-weight: 700; }
-  .tabs { display: flex; padding: 2px; border-radius: 99px; background: var(--fill); }
-  .tabs button { min-height: 26px; padding: 0 12px; border-radius: 99px; font-size: 14px; font-weight: 530; color: var(--soft); transition: color .15s; }
-  .tabs button:hover { color: var(--ink); }
-  .tabs .on { background: var(--thumb); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .16); }
   .clear { margin-left: auto; padding: 6px 0; font-size: 14px; font-weight: 530; color: var(--soft); }
   .clear:hover { color: var(--ink); }
   ul { list-style: none; margin: 0; padding: 12px 28px 28px; display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; scroll-padding: 28px; }
@@ -93,11 +89,11 @@
   .none .btn { color: var(--ink); }
   @media (max-width: 700px) {
     header { gap: 12px; padding: 0 18px; }
-    .tabs button { padding: 0 9px; }
+    :global(.seg button) { padding: 0 9px; }
     ul { padding: 12px 18px 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 12px; overflow: visible; }
     li { width: auto; height: 172px; }
     .wide { grid-column: 1 / -1; width: auto; }
     .none { padding: 6px 18px 0; height: 110px; }
   }
-  @media (pointer: coarse) { .tabs button { min-height: 36px; } .clear { padding: 12px 0; } }
+  @media (pointer: coarse) { .clear { padding: 12px 0; } }
 </style>

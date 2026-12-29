@@ -1,8 +1,10 @@
-﻿# Hace el paquete con el que NexoDrop sale en el menú Compartir de Windows: hacer.ps1 <versión> <carpeta de salida>
+﻿# Hace el paquete con el que NexoDrop sale en el menú Compartir de Windows: lo usa `tauri.windows.conf.json`. Necesita PowerShell 7.
 # Windows exige que vaya firmado por alguien de confianza en el equipo. La clave nace aquí, firma este único paquete y se destruye:
 # el certificado que acompaña a la app no sirve para firmar nada más.
-param([Parameter(Mandatory)][string]$Version, [Parameter(Mandatory)][string]$Salida)
 $ErrorActionPreference = 'Stop'
+$app = "$PSScriptRoot\..\..\src-tauri"
+$Version = (Get-Content -Raw "$app\tauri.conf.json" | ConvertFrom-Json).version
+$Salida = "$app\compartir"
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
 $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\$arch\makeappx.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1 -ExpandProperty DirectoryName
 if (!$sdk) { throw 'Falta el SDK de Windows (makeappx).' }

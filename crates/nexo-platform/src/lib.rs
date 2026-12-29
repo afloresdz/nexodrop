@@ -20,6 +20,8 @@ mod model;
 mod macos;
 #[cfg(windows)]
 mod windows;
+#[cfg(target_os = "macos")]
+pub use macos::shared_text;
 
 /// Construye el [`Host`] de este equipo.
 ///

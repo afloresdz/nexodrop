@@ -1,4 +1,4 @@
-import type { Bridge, FileDrag, Snapshot } from "./types";
+import type { Bridge, FileDrag, Shared, Snapshot } from "./types";
 import { demoBridge } from "./demo";
 
 const inTauri = "__TAURI_INTERNALS__" in window;
@@ -50,6 +50,13 @@ async function tauriBridge(): Promise<Bridge> {
     lookForUpdate: () => call("look_for_update")(),
     updateNow: () => call("update_now")(),
     addresses: () => invoke<string[]>("addresses"),
+    onShared(cb) {
+      void listen<Shared>("shared", (e) => cb(e.payload)).then(() => invoke<Shared | null>("shared").then((s) => s && cb(s)));
+    },
+    shareTo: (device, open) => invoke<number | null>("share_to", { device, open }),
+    closeShare: (main) => call("close_share")({ main }),
+    shareMenu: () => invoke<boolean | null>("share_menu"),
+    setShareMenu: (on) => call("set_share_menu")({ on }),
     async clipImage(clip) {
       const png = await invoke<ArrayBuffer>("clip_image", { clip });
       return png.byteLength ? URL.createObjectURL(new Blob([png], { type: "image/png" })) : null;

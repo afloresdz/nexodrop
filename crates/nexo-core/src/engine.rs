@@ -1480,7 +1480,8 @@ pub(crate) fn clean_name(name: &str) -> String {
     if name.is_empty() { "Sin nombre".into() } else { name.into() }
 }
 
-fn is_web_url(url: &str) -> bool {
+/// Los únicos enlaces que se abren en otro equipo.
+pub fn is_web_url(url: &str) -> bool {
     let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
     (lower.starts_with("https://") || lower.starts_with("http://"))
         && url.len() < 8192

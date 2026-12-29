@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Compila la extensión de Compartir del Mac, para los dos procesadores: hacer.sh <versión> <destino.appex>
+# Compila la extensión de Compartir del Mac, para los dos procesadores. La mete en la app `tauri.macos.conf.json`.
 set -euo pipefail
-version=$1 destino=$2
 aqui=$(cd "$(dirname "$0")" && pwd)
+version=$(plutil -extract version raw -o - "$aqui/../../src-tauri/tauri.conf.json")
+destino=$aqui/Compartir.appex
 mkdir -p "$destino/Contents/MacOS" "$destino/Contents/Resources"
 xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -Os -fobjc-arc -fapplication-extension -Wall -Werror \
   -framework AppKit -framework UniformTypeIdentifiers -e _NSExtensionMain "$aqui/Compartir.m" -o "$destino/Contents/MacOS/Compartir"

@@ -1,0 +1,42 @@
+name: Compartir
+
+# A mano. Instala lo que ha hecho «Instaladores» y comparte con NexoDrop desde otra app, en un Mac y en un Windows 11 de verdad.
+on:
+  workflow_dispatch:
+    inputs:
+      instaladores:
+        description: Número de la ejecución de «Instaladores» que se prueba
+        required: true
+      sistema:
+        type: choice
+        options: [todos, mac, windows]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  DE: ${{ inputs.instaladores }}
+
+jobs:
+  mac:
+    if: inputs.sistema != 'windows'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: gh run download "$DE" --name NexoDrop-Mac --dir bajado
+      - run: bash apps/desktop/compartir/pruebas/probar-mac.sh bajado/*.dmg
+
+  # Windows Server no sirve: su menú Compartir se abre vacío.
+  windows:
+    if: inputs.sistema != 'mac'
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: gh run download $env:DE --name NexoDrop-Windows --dir bajado
+      - run: cargo build
+        working-directory: apps/desktop/compartir/pruebas/windows
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File apps\desktop\compartir\pruebas\probar-windows.ps1 (Get-Item bajado\*.exe).FullName

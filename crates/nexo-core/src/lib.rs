@@ -29,7 +29,7 @@ mod tests;
 
 pub use audio::{AudioRouter, Headset, normalize_address};
 pub use clipboard::{ClipContent, ClipRead, Clipboard};
-pub use engine::{Event, Host, Nexo, Options};
+pub use engine::{Event, Host, Nexo, Options, is_web_url};
 pub use error::{Error, Result};
 pub use files::Shared;
 pub use identity::DeviceId;

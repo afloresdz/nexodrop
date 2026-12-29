@@ -5,5 +5,8 @@ apps/desktop/src-tauri/gen
 *.nexo-part
 dist-demo
 /renders
+Compartir.appex
+NexoDrop.msix
+NexoDrop.cer
 __pycache__/
 *.pem

@@ -3,13 +3,14 @@
 //! El motor vive en este proceso; la ventana se destruye al cerrarla para no gastar
 //! memoria mientras NexoDrop trabaja en segundo plano.
 
+mod share;
 mod update;
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use nexo_core::{DeviceId, DevicePrefs, Event, Nexo, Options, PromptKind, Snapshot, Visibility};
 use tauri::{
-    AppHandle, Emitter, Manager, RunEvent, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
     image::Image,
     ipc::Response,
     menu::{Menu, MenuItem},
@@ -209,12 +210,19 @@ fn show(app: &AppHandle) {
         .title("NexoDrop")
         .inner_size(1080.0, 720.0)
         .min_inner_size(380.0, 560.0);
+    dress(window, 28.0);
+}
+
+/// Abre una ventana con el aspecto de NexoDrop. `buttons` es la altura de los botones de ventana del Mac.
+fn dress(window: WebviewWindowBuilder<Wry, AppHandle>, buttons: f64) {
     // En el Mac la interfaz llega hasta arriba y los botones de ventana flotan encima.
     #[cfg(target_os = "macos")]
     let window = window
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(19.0, 28.0));
+        .traffic_light_position(tauri::LogicalPosition::new(19.0, buttons));
+    #[cfg(not(target_os = "macos"))]
+    let _ = buttons;
     match window.build() {
         Ok(w) => {
             paint(&w);
@@ -334,12 +342,14 @@ fn notify(app: &AppHandle, title: &str, body: &str) {
     }
 }
 
-/// Lleva el estado a la ventana, como mucho veinte veces por segundo.
-async fn feed_window(app: AppHandle, nexo: Nexo) {
+/// Lleva el estado a las ventanas, como mucho veinte veces por segundo.
+async fn feed_windows(app: AppHandle, nexo: Nexo) {
     let mut changes = nexo.changes();
     while changes.changed().await.is_ok() {
-        if app.get_webview_window("main").is_some() {
-            let _ = app.emit_to("main", "state", nexo.snapshot());
+        for window in ["main", share::WINDOW] {
+            if app.get_webview_window(window).is_some() {
+                let _ = app.emit_to(window, "state", nexo.snapshot());
+            }
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -392,14 +402,29 @@ async fn feed_system(app: AppHandle, nexo: Nexo) {
 
 fn main() {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).init();
+    #[cfg(windows)]
+    if share::menu::errand() {
+        return;
+    }
     // Permite probar dos instancias en una máquina con datos separados.
     let test_dir = std::env::var_os("NEXO_DATOS").map(PathBuf::from);
 
+    let testing = test_dir.is_some();
     let mut builder = tauri::Builder::default();
-    if test_dir.is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
+    if !testing {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            // Crear una ventana mientras Windows espera la respuesta de este aviso la dejaría colgada.
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                match share::from_args(&app, &args, cwd.as_ref()) {
+                    Some(content) => share::open(&app, content),
+                    None => show(&app),
+                }
+            });
+        }));
     }
     let app = builder
+        .manage(share::Sharing::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
@@ -407,7 +432,8 @@ fn main() {
             snapshot, send, pick_and_send, pick_downloads, cancel, reveal, clear_transfers, answer, pair,
             pair_address, forget, set_name, set_visibility, set_clipboard, set_follow_audio, set_prefs,
             set_look, set_headset_look, share_headset, move_headset, copy_again, clear_clips, clip_image, open_url, addresses,
-            set_auto_update, look_for_update, update_now
+            set_auto_update, look_for_update, update_now, share::shared, share::share_to, share::close_share, share::share_menu,
+            share::set_share_menu
         ])
         .setup(move |app| {
             let paths = app.path();
@@ -425,28 +451,57 @@ fn main() {
             };
             let nexo = tauri::async_runtime::block_on(Nexo::start(options, nexo_platform::host(true)))?;
             app.manage(nexo.clone());
+            #[cfg(target_os = "macos")]
+            if !testing {
+                share::menu::first_time(paths.app_data_dir()?);
+            }
             let handle = app.handle().clone();
-            tauri::async_runtime::spawn(feed_window(handle.clone(), nexo.clone()));
+            tauri::async_runtime::spawn(feed_windows(handle.clone(), nexo.clone()));
             tauri::async_runtime::spawn(feed_system(handle.clone(), nexo.clone()));
             update::start(&handle, &nexo);
             if let Err(e) = tray(&handle) {
                 tracing::warn!("sin icono en la bandeja: {e}");
             }
+            let args: Vec<String> = std::env::args().collect();
             // Al arrancar con el sistema basta con la bandeja.
-            if !std::env::args().any(|a| a == "--oculto") {
-                show(&handle);
+            match share::from_args(&handle, &args, &std::env::current_dir().unwrap_or_default()) {
+                Some(content) => share::open(&handle, content),
+                None if cfg!(target_os = "macos") || args.iter().any(|a| a == "--oculto") => {}
+                None => show(&handle),
             }
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("no se pudo iniciar NexoDrop");
 
-    app.run(|app, event| match event {
+    // En el Mac hay que esperar a saber si se ha abierto para compartir algo.
+    #[cfg(target_os = "macos")]
+    let mut starting = !std::env::args().any(|a| a == "--oculto");
+    app.run(move |app, event| match event {
         // Cerrar la ventana no cierra NexoDrop: solo «Salir», que lleva código.
         RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
         RunEvent::Exit => app.state::<Nexo>().shutdown(),
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { .. } => show(app),
+        RunEvent::Opened { urls } => {
+            let files: Vec<PathBuf> = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
+            if !files.is_empty() {
+                share::open(app, share::Content::Files(files));
+            }
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => match nexo_platform::shared_text() {
+            Some(words) => share::open(app, share::Content::Text(words)),
+            None => show(app),
+        },
+        #[cfg(target_os = "macos")]
+        RunEvent::MainEventsCleared if starting => {
+            starting = false;
+            match nexo_platform::shared_text() {
+                Some(words) => share::open(app, share::Content::Text(words)),
+                None if share::resume(app) => {}
+                None => show(app),
+            }
+        }
         _ => {}
     });
 }

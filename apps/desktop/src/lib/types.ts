@@ -61,6 +61,9 @@ export type FileDrag =
   | { type: "drop"; x: number; y: number; files: string[] }
   | { type: "leave" };
 
+/** Lo que otra app comparte con NexoDrop desde el sistema: archivos o un texto. */
+export interface Shared { id: number; title: string; files: number; size: number | null; text: string | null }
+
 /** Lo que la interfaz necesita del motor. Lo cumplen Tauri y la demostración. */
 export interface Bridge {
   demo: boolean;
@@ -94,6 +97,14 @@ export interface Bridge {
   clipImage(clip: number): Promise<string | null>;
   openUrl(device: string, url: string): Promise<void>;
   addresses(): Promise<string[]>;
+  onShared(cb: (what: Shared) => void): void;
+  /** Devuelve el envío, si son archivos. `open` abre el enlace allí en lugar de copiarlo. */
+  shareTo(device: string, open: boolean): Promise<number | null>;
+  /** `main` abre la ventana de siempre en su lugar. */
+  closeShare(main: boolean): Promise<void>;
+  /** Si NexoDrop está en el menú Compartir del sistema. Sin respuesta, aquí no se puede. */
+  shareMenu(): Promise<boolean | null>;
+  setShareMenu(on: boolean): Promise<void>;
   setAutoUpdate(on: boolean): Promise<void>;
   lookForUpdate(): Promise<void>;
   /** Cierra la app y abre la nueva o, si aquí no se puede, lleva a la descarga. */

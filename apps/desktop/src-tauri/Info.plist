@@ -6,6 +6,16 @@
   <string>NexoDrop busca tus otros equipos en esta red para compartir archivos y el portapapeles.</string>
   <key>NSBonjourServices</key>
   <array><string>_nexo._udp</string></array>
+  <!-- Sin esto, macOS no deja que la extensión de Compartir le dé archivos. «None»: no se ofrece para abrir nada. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Archivo</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>None</string>
+      <key>LSItemContentTypes</key><array><string>public.item</string><string>public.folder</string></array>
+    </dict>
+  </array>
   <key>NSBluetoothAlwaysUsageDescription</key>
   <string>NexoDrop conecta y suelta tus cascos para pasarlos de un equipo a otro.</string>
 </dict>

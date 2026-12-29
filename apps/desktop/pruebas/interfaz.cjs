@@ -159,6 +159,31 @@ async function unshared(b) {
   ok("en los ajustes se vuelven a compartir", (await soon(async () => (await them.count()) === 1)) && (await back.getAttribute("aria-checked")) === "true");
   await p.close();
 }
+/** La ventana que sale al compartir desde otra app. */
+async function sharing(b) {
+  const small = { width: 600, height: 356 };
+  const at = async (scene) => { const p = await b.newPage({ viewport: small }); p.on("pageerror", (e) => ok(`sin errores (${scene})`, false, e.message)); await p.goto(`${url}/#${scene}`); await p.waitForTimeout(700); if (photos) await p.screenshot({ path: path.join(photos, `${engine}-${scene}.png`) }); return p; };
+  const says = (p, text) => soon(async () => (await p.locator("main").innerText()).includes(text));
+  let p = await at("compartir");
+  ok("compartir: dice qué y a quién", (await says(p, "12 archivos")) && (await p.locator("[data-device]").count()) === 3 && (await says(p, "Elige a quién")));
+  await p.locator('[data-device="c7and"]').click();
+  ok("compartir: el envío se ve y sigue solo", await says(p, "Puedes cerrar esto"));
+  ok("compartir: avisa al terminar", await says(p, "Enviado"));
+  await p.close();
+  p = await at("compartir-enlace");
+  await p.getByRole("radio", { name: "Copiar allí" }).click(); await p.locator('[data-device="b2pc"]').click();
+  ok("compartir: un enlace se puede copiar en lugar de abrirlo", await says(p, "Copiado allí"));
+  await p.close();
+  p = await at("compartir-muchos");
+  await p.locator("ul").hover(); await p.mouse.wheel(0, 3000); await p.waitForTimeout(400);
+  const last = await p.locator("[data-device]").last().boundingBox(), first = p.locator("[data-device]").nth(9);
+  ok("compartir: se llega hasta el último", last.x + last.width <= small.width, `${Math.round(last.x + last.width)} px`);
+  await first.click(); ok("compartir: a uno desconectado no se envía, y lo dice", await says(p, "no está conectado"));
+  await p.close();
+  p = await at("compartir-vacio");
+  ok("compartir: sin equipos, lleva a añadirlos", await p.getByRole("button", { name: "Abrir NexoDrop" }).isVisible());
+  await p.close();
+}
 async function follow(b) {
   const p = await open(b, "muchos", 1080, 720), body = p.locator(".headset .body").first(), [x, y] = await mid(body);
   await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(1040, y - 20, { steps: 12 }); await soon(async () => (await left(p)) > 200);
@@ -215,7 +240,7 @@ const server = http.createServer((_, r) => { r.writeHead(200, { "content-type": 
   if (photos) fs.mkdirSync(photos, { recursive: true });
   const b = await require("playwright")[engine].launch();
   const all = [
-    () => moving(b, 380, 640), () => moving(b, 1080, 720), () => looks(b), () => follow(b), () => unshared(b),
+    () => moving(b, 380, 640), () => moving(b, 1080, 720), () => looks(b), () => follow(b), () => unshared(b), () => sharing(b),
     () => native(b, "macos", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)", 2),
     () => native(b, "windows", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0", 1.5),
     ...["row", "grid", "list"].flatMap((v) => [() => icons(b, v, 1080), () => icons(b, v, 380), () => files(b, v, 1080, 720), () => files(b, v, 380, 640), () => headsets(b, v)]),

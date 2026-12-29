@@ -81,7 +81,7 @@ async fn watch(app: AppHandle, nexo: Nexo, updates: Arc<Updates>, place: Place) 
                 look(&nexo, &updates, &place, &dir).await;
             }
         }
-        let idle = app.get_webview_window("main").is_none() && !nexo.busy();
+        let idle = app.webview_windows().is_empty() && !nexo.busy();
         quiet = if auto && idle && updates.ready().is_some() { quiet + 1 } else { 0 };
         if quiet > QUIET {
             quiet = 0;

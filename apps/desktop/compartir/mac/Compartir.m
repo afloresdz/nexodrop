@@ -23,6 +23,7 @@ static NSString *const kBoard = @"app.nexo.desktop.compartir";
 - (void)beginRequestWithExtensionContext:(NSExtensionContext *)context {
     [super beginRequestWithExtensionContext:context];
     _files = [NSMutableArray new];
+    [self clean];
     dispatch_group_t all = dispatch_group_create();
     for (NSExtensionItem *item in context.inputItems) {
         for (NSItemProvider *one in item.attachments) [self take:one into:all];
@@ -33,7 +34,6 @@ static NSString *const kBoard = @"app.nexo.desktop.compartir";
 }
 
 - (void)take:(NSItemProvider *)one into:(dispatch_group_t)all {
-    os_log_error(OS_LOG_DEFAULT, "EXPERIMENTO tipos: %{public}@", one.registeredTypeIdentifiers);
     void (^load)(NSString *, void (^)(id)) = ^(NSString *type, void (^then)(id)) {
         dispatch_group_enter(all);
         [one loadItemForTypeIdentifier:type options:nil completionHandler:^(id<NSSecureCoding> got, NSError *error) {
@@ -65,6 +65,16 @@ static NSString *const kBoard = @"app.nexo.desktop.compartir";
     }
 }
 
+/// Lo guardado otros días ya se envió.
+- (void)clean {
+    NSFileManager *disk = NSFileManager.defaultManager;
+    NSURL *tmp = [NSURL fileURLWithPath:NSTemporaryDirectory()];
+    for (NSURL *old in [disk contentsOfDirectoryAtURL:tmp includingPropertiesForKeys:@[NSURLCreationDateKey] options:0 error:nil]) {
+        NSDate *when;
+        if ([old getResourceValue:&when forKey:NSURLCreationDateKey error:nil] && when.timeIntervalSinceNow < -86400) [disk removeItemAtURL:old error:nil];
+    }
+}
+
 /// El original desaparece en cuanto se vuelve de la llamada.
 - (NSURL *)keep:(NSURL *)from {
     NSURL *dir = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
@@ -74,12 +84,10 @@ static NSString *const kBoard = @"app.nexo.desktop.compartir";
 }
 
 - (void)give:(NSExtensionContext *)context {
-    os_log_error(OS_LOG_DEFAULT, "EXPERIMENTO recogido: %{public}@ | %{public}@ | %{public}@", _files, _link, _text);
     // NexoDrop.app/Contents/PlugIns/Compartir.appex
     NSURL *app = NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
     NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
     void (^end)(NSRunningApplication *, NSError *) = ^(NSRunningApplication *running, NSError *error) {
-        os_log_error(OS_LOG_DEFAULT, "EXPERIMENTO abierto: %{public}@ %{public}@", running, error);
         if (error) os_log_error(OS_LOG_DEFAULT, "NexoDrop no se abre: %{public}@", error);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (error) [context cancelRequestWithError:error];

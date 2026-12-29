@@ -71,6 +71,9 @@ id=$(defaults read "$programa/Contents/Info" CFBundleIdentifier)
 quien="identifier \"$id\" and certificate leaf = H\"$sha1\""
 opciones=()
 if codesign -dv "$programa" 2>&1 | grep "flags=.*runtime" > /dev/null; then opciones=(--options runtime); fi
+# La extensión del menú Compartir va dentro y se firma antes. macOS no la carga sin su encierro, que Tauri le quita al firmar.
+codesign --force --sign "$sha1" --keychain "$llavero" --timestamp=none --entitlements "$aqui/compartir/mac/permisos.entitlements" \
+  "$programa/Contents/PlugIns/Compartir.appex"
 codesign --force --sign "$sha1" --keychain "$llavero" --timestamp=none --preserve-metadata=entitlements \
   -r="designated => $quien" ${opciones[@]+"${opciones[@]}"} "$programa"
 # Desde aquí ya no hace falta la clave, y más abajo se ejecuta la app.
@@ -86,6 +89,8 @@ codesign --verify --deep --strict -R="$quien" "$programa"
 codesign -dvv -r- "$programa" 2>&1 | grep -E "^(CodeDirectory|Authority|# designated|designated)"
 codesign -d -r- "$programa" 2>&1 | grep -F "designated => $quien" > /dev/null ||
   { echo "::error::La identidad no es la esperada."; exit 1; }
+codesign -d --entitlements - --xml "$programa/Contents/PlugIns/Compartir.appex" 2> /dev/null | grep -F com.apple.security.app-sandbox > /dev/null ||
+  { echo "::error::La extensión del menú Compartir ha perdido su encierro."; exit 1; }
 mkdir "$tmp/prueba"
 ejecutable=$(defaults read "$programa/Contents/Info" CFBundleExecutable)
 HOME=$tmp/prueba "$programa/Contents/MacOS/$ejecutable" > "$tmp/salida.txt" 2>&1 &

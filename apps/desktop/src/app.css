@@ -62,6 +62,11 @@ img { display: block; }
 .btn.round { flex: none; width: 36px; padding: 0; }
 .btn.bad { color: var(--bad); }
 .btn:disabled { opacity: .45; }
+/* Una entre pocas. */
+.seg { display: flex; flex: none; padding: 2px; border-radius: 99px; background: var(--fill); }
+.seg button { min-height: 26px; padding: 0 12px; border-radius: 99px; font-size: 14px; font-weight: 530; color: var(--soft); transition: color .15s; }
+.seg button:hover { color: var(--ink); }
+.seg .on { background: var(--thumb); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .16); }
 .field {
   width: 100%; min-height: 40px; padding: 0 14px; border-radius: 12px; border: 0;
   background: var(--fill); user-select: text; -webkit-user-select: text;
@@ -97,5 +102,5 @@ img { display: block; }
 @keyframes row { from { opacity: 0; } }
 @keyframes grid { from { opacity: 0; } }
 @keyframes list { from { opacity: 0; } }
-@media (pointer: coarse) { .btn { min-height: 44px; } .btn.round { width: 44px; } }
+@media (pointer: coarse) { .btn { min-height: 44px; } .btn.round { width: 44px; } .seg button { min-height: 36px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

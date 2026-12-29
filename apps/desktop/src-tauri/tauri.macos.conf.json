@@ -1,0 +1,5 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": { "beforeBuildCommand": "npm run build && bash compartir/mac/hacer.sh" },
+  "bundle": { "macOS": { "files": { "PlugIns/Compartir.appex": "../compartir/mac/Compartir.appex" } } }
+}

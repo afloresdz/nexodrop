@@ -25,6 +25,12 @@
     const note = u.stage === "busy" ? "Buscando otra más nueva" : u.stage === "latest" ? "Es la última" : asked ? "No se ha podido comprobar" : "";
     return { note, go: "", act: () => { asked = true; void run(bridge.lookForUpdate()); } };
   });
+  // Sin respuesta, esta copia no puede estar en ese menú.
+  let menu = $state<boolean | null>(null);
+  const ask = () => bridge.shareMenu().then((on) => (menu = on));
+  void ask();
+  const windows = $derived(me.platform === "windows");
+  const reach = $derived(windows && !menu ? "Windows pedirá permiso de administrador una sola vez" : `Para enviar desde ${windows ? "el Explorador" : "el Finder"}, el navegador y casi cualquier app`);
   const rename = (e: Event) => run(bridge.setName((e.currentTarget as HTMLInputElement).value));
 </script>
 
@@ -37,6 +43,9 @@
       <Switch label="Los cascos siguen al sonido" note="Vienen solos cuando algo suena aquí y el otro equipo está en silencio" on={me.followAudio} set={(v) => run(bridge.setFollowAudio(v))} />
     {/if}
   </div>
+  {#if menu !== null}
+    <div class="group"><Switch label="En el menú Compartir {windows ? "de Windows" : "del Mac"}" note={reach} on={menu} set={(v) => run(bridge.setShareMenu(v)).then(ask)} /></div>
+  {/if}
   {#if me.headsets.length}
     <div>
       <h2>Cascos que compartes</h2>

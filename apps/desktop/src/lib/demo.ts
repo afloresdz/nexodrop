@@ -46,7 +46,7 @@ export function demoBridge(): Bridge {
     ];
     for (const [id, name, platform, form, look, battery, online] of more) s.devices.push({ id, name, platform, form, look, customLook: false, battery, charging: false, trusted: true, family: true, online, via: null, prefs });
   }
-  if (location.hash === "#vacio") Object.assign(s, { devices: [], headsets: [], clips: [], transfers: [] });
+  if (/vacio$/.test(location.hash)) Object.assign(s, { devices: [], headsets: [], clips: [], transfers: [] });
   if (location.hash === "#sin-conexion") s.devices.forEach((d, i) => (d.online = i === 0));
   if (location.hash === "#fuera") { s.devices[0]!.via = "tailscale"; s.devices[1]!.via = "vpn"; }
   if (location.hash === "#vpn") { s.me.lanHidden = true; s.devices.forEach((d) => (d.online = false)); s.transfers.shift(); }
@@ -102,7 +102,7 @@ export function demoBridge(): Bridge {
     push();
   };
 
-  let dropped: File[] = [];
+  let dropped: File[] = [], menu = true;
   return {
     demo: true,
     onState(cb) { emit = cb; push(); },
@@ -193,5 +193,21 @@ export function demoBridge(): Bridge {
       u.stage = "latest"; push();
     },
     async updateNow() { await wait(200); },
+    // Escenas de la ventana de compartir: #compartir, #compartir-uno, #compartir-enlace, #compartir-texto y #compartir-vacio.
+    onShared(cb) {
+      const scene = location.hash.replace(/^#compartir-?/, "");
+      const text = scene === "enlace" ? "https://doc.rust-lang.org/book/ch16-00-concurrency.html" : scene === "texto" ? "Calle Sagasta 14, 3.º B. El portero está hasta las ocho." : null;
+      const files = text ? 0 : scene === "uno" ? 1 : 12;
+      cb({ id: 1, title: files === 1 ? "Presupuesto reforma.pdf" : "Cádiz 01.jpg", files, size: text ? null : files === 1 ? 1.86e7 : 2.14e8, text });
+    },
+    async shareTo(device) {
+      const text = /enlace|texto/.test(location.hash);
+      if (!text) { start(device, "Cádiz 01.jpg", 12, 2.14e8); return seq; }
+      await wait(250);
+      return null;
+    },
+    async closeShare() { await wait(200); },
+    async shareMenu() { return menu; },
+    async setShareMenu(on) { await wait(300); menu = on; },
   };
 }

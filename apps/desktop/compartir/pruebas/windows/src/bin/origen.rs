@@ -27,7 +27,7 @@ fn main() -> windows::core::Result<()> {
         let file = std::path::Path::new(&what).is_absolute().then(|| StorageFile::GetFileFromPathAsync(&HSTRING::from(&what))?.join()?.cast::<IStorageItem>().and_then(|f| AgileReference::new(&f))).transpose()?;
         let class = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: GetModuleHandleW(None)?.into(), lpszClassName: w!("origen"), ..Default::default() };
         RegisterClassW(&class);
-        let window = CreateWindowExW(WS_EX_TOPMOST, w!("origen"), w!("Origen"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 700, 500, None, None, None, None)?;
+        let window = CreateWindowExW(WS_EX_TOPMOST, w!("origen"), w!("Origen"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 700, 500, None, None, None, None)?;
         let _ = SetForegroundWindow(window);
         let interop = factory::<DataTransferManager, IDataTransferManagerInterop>()?;
         let manager: DataTransferManager = interop.GetForWindow(window)?;

@@ -12,7 +12,7 @@ use objc2::{
     rc::Retained,
     runtime::{AnyObject, NSObject},
 };
-use objc2_app_kit::NSPasteboard;
+use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
 use objc2_core_audio::{
     AudioObjectGetPropertyData, AudioObjectID, AudioObjectPropertyAddress,
     kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioHardwarePropertyDefaultInputDevice,
@@ -28,6 +28,16 @@ use objc2_io_bluetooth::{
 
 pub fn change_count() -> u64 {
     NSPasteboard::generalPasteboard().changeCount() as u64
+}
+
+/// Lo que deja la extensión del menú Compartir. Se recoge una sola vez.
+pub fn shared_text() -> Option<String> {
+    let board = NSPasteboard::pasteboardWithName(&NSString::from_str("app.nexo.desktop.compartir"));
+    // SAFETY: es una constante de AppKit.
+    let text = board.stringForType(unsafe { NSPasteboardTypeString })?.to_string();
+    board.clearContents();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 /// Convención de nspasteboard.org que siguen los gestores de contraseñas.
